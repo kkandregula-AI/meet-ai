@@ -1032,7 +1032,12 @@ function setLang(code) {
   }
   MY_LANG = code;
   localStorage.setItem("meetos_lang", code);
-  if (S.recOn) { stopRec(); startRec(); } // hot-swap recognizer language
+  // Hot-swap the recognizer language. iOS needs a beat to release the mic
+  // session before a restart, else it throws a false "not-allowed".
+  if (S.recOn) {
+    stopRec();
+    setTimeout(function () { if (!S.recOn) startRec(); }, 400);
+  }
   updateLangNote();
   toast("Speaking language: " + code);
 }
@@ -1093,15 +1098,24 @@ function startRec() {
     showInterim(interim);
   };
   rec.onstart = function () {
+    S._micGranted = true;   // permission confirmed — any later not-allowed isn't about the mic
     if (!S._recAnnounced) { toast("Mic listening (" + MY_LANG + ") — speak now"); S._recAnnounced = true; }
   };
   rec.onend = function () { if (S.recOn) { try { rec.start(); } catch (e) {} } };
   rec.onerror = function (e) {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      toast("Microphone permission denied"); stopRec();
-    } else if (e.error === "language-not-supported") {
-      toast("This browser can't recognize " + MY_LANG + " — try English/Hindi, or use Android Chrome for Telugu");
+    var isEn = MY_LANG.indexOf("en") === 0;
+    if (e.error === "language-not-supported" ||
+        ((e.error === "not-allowed" || e.error === "service-not-allowed") && !isEn && S._micGranted)) {
+      // iOS misreports an unsupported language (e.g. Telugu) as "not-allowed".
+      // If the mic already worked once, it's the language, not permission.
+      toast("iPhone can't recognize " + MY_LANG.split("-")[0] + " — switch to English/Hindi, or use Android Chrome");
+      MY_LANG = "en-IN";
+      localStorage.setItem("meetos_lang", MY_LANG);
+      if ($("langSel")) $("langSel").value = MY_LANG;
+      updateLangNote();
       stopRec();
+    } else if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      toast("Microphone permission denied — allow mic access in your browser settings"); stopRec();
     } else if (e.error === "audio-capture") {
       toast("No mic audio — close other apps using the microphone");
     } else if (e.error === "network") {
