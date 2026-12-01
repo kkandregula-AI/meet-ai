@@ -1119,7 +1119,7 @@ function startRec() {
         if (S.recOn && S._stuckInterim && S.recognition) {
           try { S.recognition.stop(); } catch (e) {}  // → fires final + onend → restart
         }
-      }, 2000);
+      }, 1200);
     }
   };
   rec.onstart = function () {
@@ -1215,7 +1215,7 @@ function onTranscriptLine(line, key) {
   // fast-path: translate new non-English lines right away (debounced to batch bursts)
   if (!isEnglish(line) && !line.en && typeof canModAI === "function" && canModAI()) {
     clearTimeout(XLAT.fast);
-    XLAT.fast = setTimeout(translateTick, 900);
+    XLAT.fast = setTimeout(translateTick, 250);
   }
   updateXlatBanner();
 }
@@ -1744,12 +1744,15 @@ function translateTick() {
       pending.forEach(function (l, i) {
         var en = arr[i];
         if (!en) { l._xq = false; return; }
+        // Render locally right away so the moderator sees English instantly,
+        // instead of waiting for the Firebase write to echo back.
+        l.en = en;
+        var div = $("tl-" + l.key);
+        if (div) renderTLine(div, l);
+        updateXlatBanner();
+        // Also sync to everyone else via Firebase.
         if (FIREBASE_OK && S.room && String(l.key).indexOf("local") !== 0) {
           db.ref("rooms/" + S.room + "/transcript/" + l.key + "/en").set(en);
-        } else {
-          l.en = en;
-          var div = $("tl-" + l.key);
-          if (div) renderTLine(div, l);
         }
       });
     })
