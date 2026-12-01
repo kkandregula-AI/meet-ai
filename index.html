@@ -64,15 +64,25 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
 .btn-amber{background:var(--amber);color:#2A1B05}
 .btn-ghost{background:var(--panel2);border:1px solid var(--line);color:var(--text)}
 .btn-rec{background:var(--rec);color:#fff}
+.seg{display:flex;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:5px;margin-bottom:16px}
+.seg-btn{flex:1;padding:11px 8px;border-radius:9px;font-size:14px;font-weight:600;color:var(--dim);background:transparent;transition:background .15s,color .15s}
+.seg-btn.on{background:var(--panel);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .recent-item{display:flex;justify-content:space-between;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
 .recent-item:last-child{border-bottom:none}
 .recent-item .mono{color:var(--dim);font-size:12px}
 .foot{color:var(--faint);font-size:11.5px;text-align:center;margin-top:22px;line-height:1.7}
 
 /* ---------- Room header ---------- */
-.room-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
-.room-head .info{flex:1;min-width:0}
-.room-head h2{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.room-head .info{flex:1 1 auto;min-width:0;overflow:hidden;order:2}
+.room-head .back{flex-shrink:0;order:1}
+.room-head h2{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.room-head .actions{display:flex;align-items:center;gap:6px;flex-shrink:0;order:3;flex-wrap:wrap;justify-content:flex-end}
+.room-head .rec-pill{padding:7px 11px}
+@media (max-width:400px){
+  .room-head .actions{width:100%;order:4;justify-content:flex-start;margin-top:2px}
+  .room-head .info{order:2;flex:1 1 60%}
+}
 .room-head .sub{font-size:11.5px;color:var(--dim)}
 .room-head .sub .mono{color:var(--amber)}
 .rec-pill{display:flex;align-items:center;gap:7px;background:var(--panel2);border:1px solid var(--line);
@@ -211,11 +221,6 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
 .modal h3{font-size:16px;margin-bottom:6px}
 .modal p{font-size:13px;color:var(--dim);margin-bottom:14px}
 @media(min-width:700px){.modal-bg{align-items:center}.modal{border-radius:18px;max-width:480px}}
-  .pcell.rec .pname { color: #ff5c5c; font-weight: 700; }
-  .recdot { position:absolute; top:-2px; right:-2px; width:11px; height:11px; border-radius:50%;
-            background:#ff5c5c; border:2px solid var(--bg,#0b0f1a); animation: recpulse 1s infinite; }
-  .pcell { position: relative; }
-  @keyframes recpulse { 0%,100%{opacity:1} 50%{opacity:.3} }
 </style>
 </head>
 <body>
@@ -238,16 +243,21 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
       </div>
     </div>
 
-    <div class="card">
-      <h2>🟣 Create a room <span style="font-weight:400;color:var(--faint);font-size:12px">(you become moderator)</span></h2>
+    <div class="seg" role="tablist">
+      <button class="seg-btn" id="segJoin" onclick="lobbyMode('join')" role="tab">🟠 Join a meeting</button>
+      <button class="seg-btn" id="segCreate" onclick="lobbyMode('create')" role="tab">🟣 Host a meeting</button>
+    </div>
+
+    <div class="card" id="createCard" style="display:none">
+      <h2>🟣 Host a room <span style="font-weight:400;color:var(--faint);font-size:12px">(you become moderator)</span></h2>
       <div class="field"><input id="newName" placeholder="Your name"></div>
       <div class="field"><input id="newRoom" placeholder="Meeting title (e.g. Sprint Review)"></div>
       <div class="field"><input id="newPin" inputmode="numeric" maxlength="4" placeholder="4-digit PIN"></div>
       <button class="btn btn-fable" onclick="createRoom()">Create room</button>
     </div>
 
-    <div class="card">
-      <h2>🟠 Join a room</h2>
+    <div class="card" id="joinCard">
+      <h2>🟠 Join a room <span style="font-weight:400;color:var(--faint);font-size:12px">(enter the code the host shared)</span></h2>
       <div class="field"><input id="joinName" placeholder="Your name"></div>
       <div class="field"><input id="joinCode" style="text-transform:uppercase" maxlength="6" placeholder="Room code (e.g. K7M2QX)"></div>
       <div class="field"><input id="joinPin" inputmode="numeric" maxlength="4" placeholder="4-digit PIN"></div>
@@ -268,18 +278,20 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
   <!-- ================= ROOM ================= -->
   <div class="view" id="room">
     <div class="room-head">
-      <button class="icon-btn" onclick="leaveRoom()" aria-label="Leave room">←</button>
+      <button type="button" class="icon-btn back" onclick="leaveRoom()" aria-label="Leave room">←</button>
       <div class="info">
         <h2 id="roomTitle">Room</h2>
         <div class="sub">Code <span class="mono" id="roomCode">——</span> · <span id="partCount">1</span> in room · <span id="roleTag">participant</span></div>
       </div>
-      <button class="rec-pill" id="recPill" onclick="toggleRec()" aria-label="Record your microphone">
-        <span class="rec-dot"></span><span id="recLabel">Record</span>
-      </button>
-      <button class="icon-btn" id="videoBtn" onclick="toggleVideo()" aria-label="Toggle video">🎥</button>
-      <button class="rec-pill" id="endBtn" onclick="endMeeting()" aria-label="End meeting" style="display:none;border-color:rgba(255,92,92,.5);color:#ff5c5c"><span id="endLabel">End meeting</span></button>
-      <button class="icon-btn" onclick="openSettings()" aria-label="AI settings">⚙</button>
-      <button class="icon-btn" onclick="shareRoom()" aria-label="Share room">⇪</button>
+      <div class="actions">
+        <button class="rec-pill" id="recPill" onclick="toggleRec()">
+          <span class="rec-dot"></span><span id="recLabel">Record</span>
+        </button>
+        <button class="icon-btn" id="videoBtn" onclick="toggleVideo()" aria-label="Toggle voice/video">🎥</button>
+        <button class="icon-btn" id="endBtn" onclick="endMeeting()" aria-label="End meeting" style="display:none;border-color:rgba(255,92,92,.5)">⏹</button>
+        <button class="icon-btn" onclick="openSettings()" aria-label="AI settings">⚙</button>
+        <button class="icon-btn" onclick="shareRoom()" aria-label="Share room">⇪</button>
+      </div>
     </div>
 
     <div class="pstrip" id="pstrip"></div>
@@ -315,9 +327,6 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
         <span style="margin-left:auto;font-size:11px;color:var(--faint)">transcript shows English</span>
       </div>
       <div class="notice warn" id="langNote" style="display:none;margin:10px 16px 0;font-size:12px"></div>
-      <div id="ownMicBanner" style="margin:10px 16px 0;padding:11px 14px;border:1px solid rgba(245,158,11,.3);background:rgba(245,158,11,.08);border-radius:11px;font-size:12.5px;line-height:1.55;color:var(--amber)">
-        👉 <b>Each phone records its own speaker.</b> Tap <b>Record</b> on <u>your</u> device so your words enter the shared transcript — MeetOS transcribes locally and does not stream audio between phones.
-      </div>
       <div class="scroll" id="transcriptScroll">
         <div class="empty" id="transcriptEmpty">No transcript yet.<br><b>Tap Record</b> — speech stays free, no tokens spent.</div>
         <div id="transcriptList"></div>
@@ -406,8 +415,6 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
     <h3>⚙ AI settings</h3>
     <p><b>Only the moderator needs a key</b> — participants get all AI results synced for free. English-only meetings need no key at all for transcripts; the key powers translation of other languages, Quick Pulse and Deep Synthesis. The key is stored only in this browser (localStorage) and sent straight to the API or your proxy — never to anyone else.</p>
     <div class="field"><input id="setKey" type="password" placeholder="sk-ant-… (leave blank to use server key)" autocomplete="off"></div>
-    <div id="setKeyNote" style="display:none;font-size:12px;margin-top:6px"></div>
-    <p style="font-size:11.5px;color:var(--faint);margin-top:8px">Get a key at console.anthropic.com → API Keys. MeetOS AI runs on Claude Haiku (low cost). Your key never leaves this device except to call the API.</p>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-ghost" onclick="closeSettings()">Cancel</button>
       <button class="btn btn-fable" onclick="saveSettings()">Save</button>
@@ -486,22 +493,11 @@ function tier2ModelId() { return CONFIG.MODEL_HAIKU; }
 function tier2Label() { return "Haiku"; }
 function openSettings() {
   $("setKey").value = SETTINGS.userKey;
-  var note = $("setKeyNote");
-  if (note) {
-    if (keyAvailable()) {
-      note.style.display = "block"; note.style.color = "var(--teal,#0ECFB1)";
-      note.textContent = SETTINGS.userKey ? "\u2713 Your key is set \u2014 AI analysis enabled." : "\u2713 Server key active \u2014 AI analysis enabled.";
-    } else {
-      note.style.display = "block"; note.style.color = "#ffb020";
-      note.textContent = "No key yet \u2014 add one to enable Quick Pulse & Deep Synthesis.";
-    }
-  }
   $("settingsModal").classList.add("show");
 }
 function saveSettings() {
   SETTINGS.userKey = $("setKey").value.trim();
   localStorage.setItem("meetos_user_key", SETTINGS.userKey);
-  if (typeof refreshKeyBanner === "function") refreshKeyBanner();
   $("settingsModal").classList.remove("show");
   refreshTierBadges();
   updateTokenEstimate();
@@ -619,35 +615,14 @@ function renderPStrip() {
   var seen = {};
   for (var uid in S.participants) {
     people.push({ uid: uid, name: S.participants[uid].name,
-                  role: S.participants[uid].role, avatar: S.participants[uid].avatar,
-                  recording: S.participants[uid].recording });
+                  role: S.participants[uid].role, avatar: S.participants[uid].avatar });
     seen[uid] = true;
   }
-  if (!seen[S.uid]) people.unshift({ uid: S.uid, name: S.name, role: S.role, avatar: MY_AVATAR, recording: S.recOn });
-  var anyRec = false;
+  if (!seen[S.uid]) people.unshift({ uid: S.uid, name: S.name, role: S.role, avatar: MY_AVATAR });
   strip.innerHTML = people.map(function (p) {
-    var rec = (p.uid === S.uid) ? S.recOn : !!p.recording;
-    if (rec) anyRec = true;
-    var dot = rec ? '<span class="recdot" title="Recording now"></span>' : "";
-    return '<div class="pcell' + (rec ? ' rec' : '') + '">' + avatarHTML(p) + dot +
+    return '<div class="pcell">' + avatarHTML(p) +
       '<div class="pname">' + esc(p.uid === S.uid ? "You" : p.name) + "</div></div>";
   }).join("");
-  // Moderator hint: nobody but me is recording
-  var hint = $("micHint");
-  if (S.role === "moderator" && people.length > 1) {
-    var others = people.filter(function (p) { return p.uid !== S.uid; });
-    var othersRec = others.some(function (p) { return !!p.recording; });
-    if (!othersRec) {
-      if (!hint) {
-        hint = document.createElement("div");
-        hint.id = "micHint";
-        hint.style.cssText = "margin:8px 16px 0;padding:9px 12px;border:1px solid rgba(245,158,11,.3);background:rgba(245,158,11,.08);border-radius:10px;font-size:12px;color:var(--amber)";
-        var ps = $("pstrip"); if (ps && ps.parentNode) ps.parentNode.insertBefore(hint, ps.nextSibling);
-      }
-      hint.style.display = "block";
-      hint.innerHTML = "⚠️ Only you are recording. Ask others to tap <b>Record</b> on their own phones so their speech is captured.";
-    } else if (hint) { hint.style.display = "none"; }
-  } else if (hint) { hint.style.display = "none"; }
 }
 
 /* ============================================================
@@ -699,6 +674,25 @@ function quickRejoin(code) {
 renderRecent();
 renderAvatarPreview();
 
+// Lobby defaults to JOIN so invited participants aren't shown Host as a peer option.
+// A deep link with ?host switches to hosting; a ?code=XXXX prefills the join form.
+function lobbyMode(mode) {
+  var host = mode === "create";
+  $("createCard").style.display = host ? "block" : "none";
+  $("joinCard").style.display = host ? "none" : "block";
+  $("segCreate").classList.toggle("on", host);
+  $("segJoin").classList.toggle("on", !host);
+}
+(function initLobbyMode() {
+  var qs = new URLSearchParams(location.search);
+  var code = qs.get("code");
+  if (code) {                       // shared invite link → prefill + lock to Join
+    var jc = $("joinCode"); if (jc) jc.value = code.toUpperCase();
+    var jp = qs.get("pin"); if (jp && $("joinPin")) $("joinPin").value = jp;
+  }
+  lobbyMode(qs.has("host") ? "create" : "join");
+})();
+
 /* ============================================================
    Room lifecycle (Firebase, with local fallback for demo)
    ============================================================ */
@@ -718,50 +712,6 @@ function createRoom() {
       title: title, pin: pin, moderator: S.uid, createdAt: Date.now()
     });
   } else { requireFirebase(); }
-  // Prompt the moderator to invite participants immediately
-  setTimeout(function () { showInviteCard(code, title, pin); }, 400);
-}
-function showInviteCard(code, title, pin) {
-  var existing = $("inviteCard"); if (existing) existing.remove();
-  var card = document.createElement("div");
-  card.id = "inviteCard";
-  card.className = "notice";
-  card.style.cssText = "margin:12px 0;padding:16px;border:1px solid rgba(167,139,250,.4);background:rgba(167,139,250,.08);border-radius:14px";
-  card.innerHTML =
-    '<div style="font-weight:700;font-size:15px;margin-bottom:4px">Room ready — invite your team</div>' +
-    '<div style="font-size:13px;color:var(--dim);margin-bottom:12px">Share the code &amp; PIN. Each participant must <b>record on their own phone</b> for their words to enter the transcript.</div>' +
-    '<div style="display:flex;gap:14px;margin-bottom:12px;flex-wrap:wrap">' +
-      '<div><div style="font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em">Code</div>' +
-      '<div class="mono" style="font-size:22px;font-weight:800;color:var(--fable);letter-spacing:.1em">' + code + '</div></div>' +
-      '<div><div style="font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em">PIN</div>' +
-      '<div class="mono" style="font-size:22px;font-weight:800;color:var(--amber);letter-spacing:.1em">' + pin + '</div></div>' +
-    '</div>' +
-    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' +
-      '<button class="btn btn-ghost" style="background:rgba(37,211,102,.12);color:#25D366;border-color:rgba(37,211,102,.3)" onclick="inviteVia(\'wa\',\'' + code + '\',\'' + pin + '\')">WhatsApp</button>' +
-      '<button class="btn btn-ghost" onclick="inviteVia(\'share\',\'' + code + '\',\'' + pin + '\')">Share</button>' +
-      '<button class="btn btn-ghost" onclick="inviteVia(\'copy\',\'' + code + '\',\'' + pin + '\')">Copy</button>' +
-    '</div>';
-  var head = document.querySelector("#room .room-head");
-  if (head && head.parentNode) head.parentNode.insertBefore(card, head.nextSibling);
-}
-function inviteText(code, pin) {
-  var title = $("roomTitle") ? $("roomTitle").textContent : "MeetOS meeting";
-  return "Join my MeetOS meeting!\n\n" +
-         "Topic: " + title + "\n" +
-         "Room Code: " + code + "\n" +
-         "PIN: " + pin + "\n\n" +
-         "Open MeetOS \u2192 Join a room \u2192 enter the code + PIN.\n" + location.href;
-}
-function inviteVia(method, code, pin) {
-  var text = inviteText(code, pin);
-  if (method === "wa") {
-    window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
-  } else if (method === "share") {
-    if (navigator.share) navigator.share({ title: "MeetOS Invite", text: text }).catch(function(){});
-    else { copyText(text); toast("Invite copied"); }
-  } else {
-    copyText(text); toast("Invite copied — paste anywhere");
-  }
 }
 function joinRoom() {
   var name = $("joinName").value.trim(),
@@ -778,7 +728,6 @@ function joinRoom() {
   });
 }
 function enterRoom(code, title, pin, name) {
-  var _ic = $("inviteCard"); if (_ic) _ic.remove();
   S.room = code; S.pin = pin; S.name = name; S.ended = false;
   S.transcript = []; S.chat = []; S.actions = {}; S.participants = {};
   var oldWrap = $("wrapUp"); if (oldWrap) oldWrap.remove();
@@ -882,28 +831,12 @@ function applyRolePermissions() {
   $("synthLaunch").querySelector("p").innerHTML = isMod
     ? "Claude Haiku reads the full transcript + chat and returns decisions with owners, action items with <em>confidence ratings</em>, open questions and unresolved tension. Ambiguous ownership is flagged low-confidence instead of invented."
     : "Only the room moderator can run Deep Synthesis (token cost control). Results appear here for everyone.";
-  refreshKeyBanner();
-}
-function refreshKeyBanner() {
-  var id = "keyBanner";
-  var existing = $(id);
-  var needed = (S.role === "moderator") && !keyAvailable();
-  if (!needed) { if (existing) existing.style.display = "none"; return; }
-  var banner = existing;
-  if (!banner) {
-    banner = document.createElement("div");
-    banner.id = id;
-    banner.style.cssText = "margin:0 16px 12px;padding:11px 14px;border:1px solid rgba(255,176,32,.4);background:rgba(255,176,32,.1);border-radius:11px;font-size:12.5px;line-height:1.5;color:#ffb020;cursor:pointer";
-    banner.onclick = openSettings;
-    var intel = $("pane-intel");
-    if (intel) intel.insertBefore(banner, intel.firstChild);
-  }
-  banner.style.display = "block";
-  banner.innerHTML = "\uD83D\uDD11 <b>AI needs a key.</b> Tap here to add your Anthropic (Haiku) API key in Settings \u2014 then Quick Pulse &amp; Analyse meeting will work.";
 }
 function shareRoom() {
+  var base = location.origin + location.pathname;
+  var link = base + "?code=" + encodeURIComponent(S.room);
   var text = "Join my MeetOS room \"" + $("roomTitle").textContent + "\" — code " +
-             S.room + ", PIN " + S.pin + " · " + location.href;
+             S.room + ", PIN " + S.pin + "\n" + link;
   if (navigator.share) navigator.share({ title: "MeetOS room", text: text }).catch(function(){});
   else { copyText(text); toast("Invite copied"); }
 }
@@ -949,43 +882,6 @@ function onMeetingEnded(at) {
   showPane("intel", document.querySelector(".tab.t-intel"));
   toast("Meeting ended" + (isMod ? " — wrap-up ready" : ""));
 }
-// Pull the authoritative, complete transcript from Firebase (all participants),
-// merge anything missing into S.transcript, then run the callback. Falls back to
-// local S.transcript if offline / no Firebase.
-function withFullTranscript(cb) {
-  if (!FIREBASE_OK || !S.room) { cb(); return; }
-  toast("Fetching full transcript from all participants\u2026");
-  db.ref("rooms/" + S.room + "/transcript").once("value").then(function (snap) {
-    var all = snap.val() || {};
-    var keys = Object.keys(all);
-    var before = S.transcript.length;
-    if (keys.length) {
-      // Rebuild S.transcript from the authoritative server copy (all speakers),
-      // ordered by Firebase push key which is chronological.
-      keys.sort();
-      S.transcript = keys.map(function (k) { var l = all[k]; l.key = k; return l; });
-      // Redraw the transcript list DOM from scratch
-      var listEl = $("transcriptList");
-      if (listEl) {
-        listEl.innerHTML = "";
-        S.transcript.forEach(function (l) {
-          var div = document.createElement("div");
-          div.id = "tl-" + l.key;
-          renderTLine(div, l);
-          listEl.appendChild(div);
-        });
-        if (S.transcript.length) $("transcriptEmpty").style.display = "none";
-      }
-      var added = S.transcript.length - before;
-      if (added > 0) toast("Loaded " + added + " more line" + (added === 1 ? "" : "s") + " from participants");
-    }
-    cb();
-  }).catch(function () {
-    toast("Couldn't refresh from server \u2014 exporting what's on this device");
-    cb();
-  });
-}
-
 function transcriptMarkdown() {
   var out = "# Transcript — " + $("roomTitle").textContent + "\n";
   out += "_MeetOS · room " + S.room + " · " + new Date().toLocaleString() + "_\n\n";
@@ -1005,40 +901,13 @@ function transcriptMarkdown() {
   return out;
 }
 function downloadTranscript() {
-  withFullTranscript(function () { _downloadTranscript(); });
-}
-function _downloadTranscript() {
   var md = transcriptMarkdown();
-  var fname = "meetos-" + (S.room || "meeting") + "-transcript.md";
-  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-              (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-
-  // On iOS Safari, data: downloads silently fail — use the native share sheet
-  // so the user can pick "Save to Files" and SEE where it goes.
-  if (isIOS && navigator.share && navigator.canShare) {
-    var file = new File([md], fname, { type: "text/markdown" });
-    if (navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: "Meeting transcript" })
-        .then(function () { toast("Choose Save to Files to store it"); })
-        .catch(function () { copyText(md); toast("Transcript copied to clipboard"); });
-      return;
-    }
-  }
-
-  // Desktop / Android: real Blob download with revoke
-  try {
-    var blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url; a.download = fname;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    copyText(md);
-    toast("Saved \u201C" + fname + "\u201D to your Downloads \u00B7 also copied");
-  } catch (e) {
-    copyText(md);
-    toast("Couldn\u2019t save file \u2014 transcript copied to clipboard instead");
-  }
+  var a = document.createElement("a");
+  a.href = "data:text/markdown;charset=utf-8," + encodeURIComponent(md);
+  a.download = "meetos-" + (S.room || "meeting") + "-transcript.md";
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  copyText(md);
+  toast("Transcript downloading — also copied to clipboard");
 }
 
 /* ============================================================
@@ -1058,35 +927,7 @@ function showPane(name, el) {
    ============================================================ */
 var MY_LANG = localStorage.getItem("meetos_lang") || "en-IN";
 function keyAvailable() {
-  // A usable key path exists if the user supplied their own key (BYOK),
-  // or a proxy is configured AND the server holds a key.
-  if (SETTINGS.userKey) return true;
-  if (CONFIG.PROXY_URL && CONFIG.SERVER_HAS_KEY) return true;
-  return false;
-}
-// Returns true if good to call AI; otherwise shows a clear prompt and opens Settings.
-function ensureKeyOrPrompt() {
-  if (keyAvailable()) return true;
-  toast("Add your Anthropic (Haiku) API key in \u2699 Settings to run AI analysis");
-  if (typeof openSettings === "function") {
-    setTimeout(openSettings, 300);
-    // Highlight the key field so it's obvious what to fill
-    setTimeout(function () {
-      var f = $("setKey");
-      if (f) {
-        f.focus();
-        f.style.borderColor = "#ff5c5c";
-        f.placeholder = "Paste your Anthropic API key (sk-ant-...) to enable AI";
-      }
-      var note = $("setKeyNote");
-      if (note) {
-        note.style.display = "block";
-        note.style.color = "#ff5c5c";
-        note.textContent = "Deep Synthesis and Quick Pulse need this key. It stays only on this device.";
-      }
-    }, 400);
-  }
-  return false;
+  return !!SETTINGS.userKey || CONFIG.SERVER_HAS_KEY;
 }
 function setLang(code) {
   var isEn = code.indexOf("en") === 0;
@@ -1155,32 +996,9 @@ function toggleRec() { S.recOn ? stopRec() : startRec(); }
 function startRec() {
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast("Speech recognition not supported in this browser"); return; }
-  S.recOn = true; S._recAnnounced = false; S._recRestarts = 0;
-  spawnRecognizer(SR);
-  $("recPill").classList.add("live"); $("recLabel").textContent = "Stop recording";
-  if (FIREBASE_OK && S.room) db.ref("rooms/" + S.room + "/participants/" + S.uid + "/recording").set(true);
-  // Keep the screen awake so iOS/Android don't suspend the mic
-  if ("wakeLock" in navigator && !S._wakeLock) {
-    navigator.wakeLock.request("screen").then(function (w) {
-      S._wakeLock = w;
-      w.addEventListener("release", function () { S._wakeLock = null; });
-    }).catch(function () {});
-  }
-  // Re-acquire wake lock if the tab was backgrounded and returns
-  if (!S._visHooked) {
-    S._visHooked = true;
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible" && S.recOn && "wakeLock" in navigator && !S._wakeLock) {
-        navigator.wakeLock.request("screen").then(function (w) { S._wakeLock = w; }).catch(function () {});
-      }
-    });
-  }
-}
-function spawnRecognizer(SR) {
   var rec = new SR();
   rec.continuous = true; rec.interimResults = true; rec.lang = MY_LANG;
   rec.onresult = function (e) {
-    S._recRestarts = 0;                       // healthy session resets backoff
     var interim = "";
     for (var i = e.resultIndex; i < e.results.length; i++) {
       var txt = e.results[i][0].transcript;
@@ -1192,50 +1010,31 @@ function spawnRecognizer(SR) {
   rec.onstart = function () {
     if (!S._recAnnounced) { toast("Mic listening (" + MY_LANG + ") — speak now"); S._recAnnounced = true; }
   };
-  // Restart on ANY end while recOn is true, with capped backoff to avoid tight crash-loops
-  rec.onend = function () {
-    if (!S.recOn) return;
-    S._recRestarts = (S._recRestarts || 0) + 1;
-    var delay = Math.min(250 * S._recRestarts, 2000);   // 250ms → 2s ceiling
-    if (S._recRestarts > 40) {                            // ~too many failures, give up cleanly
-      toast("Mic stopped after repeated dropouts — tap Record to resume");
-      stopRec(); return;
-    }
-    clearTimeout(S._recTimer);
-    S._recTimer = setTimeout(function () {
-      if (!S.recOn) return;
-      try { rec.start(); }
-      catch (e) { try { spawnRecognizer(SR); } catch (e2) {} }
-    }, delay);
-  };
+  rec.onend = function () { if (S.recOn) { try { rec.start(); } catch (e) {} } };
   rec.onerror = function (e) {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      toast("Microphone permission denied — enable it in browser settings"); stopRec();
+      toast("Microphone permission denied"); stopRec();
     } else if (e.error === "language-not-supported") {
-      toast("This browser can't recognize " + MY_LANG + " — try English/Hindi, or Android Chrome for Telugu");
+      toast("This browser can't recognize " + MY_LANG + " — try English/Hindi, or use Android Chrome for Telugu");
       stopRec();
+    } else if (e.error === "audio-capture") {
+      toast("No mic audio — close other apps using the microphone");
+    } else if (e.error === "network") {
+      toast("Speech service network error — retrying…");
     }
-    // "no-speech", "aborted", "audio-capture", "network" → let onend handle the restart silently
   };
-  try { rec.start(); }
-  catch (e) {
-    // start() throws if a previous instance is still alive; recycle on next tick
-    setTimeout(function () { if (S.recOn) spawnRecognizer(SR); }, 300);
-  }
-  S.recognition = rec;
+  try { rec.start(); } catch (e) { toast("Could not start microphone"); return; }
+  S.recognition = rec; S.recOn = true; S._recAnnounced = false;
+  $("recPill").classList.add("live"); $("recLabel").textContent = "Live";
 }
 function stopRec() {
   S.recOn = false;
-  clearTimeout(S._recTimer);
   if (S.recognition) { try { S.recognition.stop(); } catch (e) {} S.recognition = null; }
-  if (S._wakeLock) { try { S._wakeLock.release(); } catch (e) {} S._wakeLock = null; }
-  if (FIREBASE_OK && S.room) db.ref("rooms/" + S.room + "/participants/" + S.uid + "/recording").set(false);
   showInterim("");
   $("recPill").classList.remove("live"); $("recLabel").textContent = "Record";
 }
 function pushTranscript(text) {
   if (!text) return;
-  var _omb = $("ownMicBanner"); if (_omb) _omb.style.display = "none";
   var line = { speaker: S.name, text: text, ts: nowTs(), at: Date.now(), lang: MY_LANG };
   if (FIREBASE_OK && S.room) db.ref("rooms/" + S.room + "/transcript").push(line);
   else onTranscriptLine(line, "local" + Date.now() + Math.random().toString(36).slice(2, 5));
@@ -1689,7 +1488,6 @@ function translateTick() {
 function runQuickPulse() {
   if (S.role !== "moderator") { toast("The moderator runs AI — results appear here for everyone"); return; }
   if (!S.transcript.length) { toast("Nothing to summarize yet"); return; }
-  if (!ensureKeyOrPrompt()) return;
   var recent = transcriptText(S.transcript).slice(-4000);
   var prompt = "You summarize live meetings. From this transcript window produce:\n" +
     "1. synopsis: a plain 2-3 sentence summary of where the meeting stands\n" +
@@ -1763,7 +1561,6 @@ function buildSynthesisPrompt(tText, cText, names) {
 function runDeepSynthesis() {
   if (S.role !== "moderator") { toast("Moderator only"); return; }
   if (S.transcript.length < 3) { toast("Transcript too short for deep synthesis"); return; }
-  if (!ensureKeyOrPrompt()) return;
   var tText = transcriptText(S.transcript);
   var cText = S.chat.map(function (c) { return c.who + ": " + c.text; }).join("\n");
   var names = [S.name];
@@ -1973,9 +1770,6 @@ function pdfParticipants() {
 function exportSynthesisPDF() {
   var syn = window._lastSynthesis;
   if (!syn) { toast("Run Deep Synthesis first"); return; }
-  withFullTranscript(function () { _exportSynthesisPDF(syn); });
-}
-function _exportSynthesisPDF(syn) {
   toast("Building PDF…");
   var people = pdfParticipants();
   Promise.all([loadJsPDF()].concat(people.map(function (p) { return circleAvatarPNG(p, 128); })))
