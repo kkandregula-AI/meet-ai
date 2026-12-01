@@ -351,6 +351,8 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
 
         <div class="notice" id="aiNotice" style="display:none"></div>
 
+        <div id="budgetBar" style="display:none;margin-bottom:16px"></div>
+
         <div class="intel-sec">
           <h3>Quick pulse · synopsis &amp; action items <span class="tier-tag tier-haiku">TIER 1 · HAIKU</span></h3>
           <div id="pulseSynopsis" style="font-size:13.5px;color:var(--text);margin-bottom:10px;display:none"></div>
@@ -361,7 +363,7 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
         <div class="intel-sec">
           <h3>Action items</h3>
           <div id="actionList"></div>
-          <div class="add-action">
+          <div class="add-action" id="addActionRow">
             <input id="actionInput" placeholder="Add action · use @name to assign">
             <button onclick="addAction()">Add</button>
           </div>
@@ -415,6 +417,10 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
     <h3>⚙ AI settings</h3>
     <p><b>Only the moderator needs a key</b> — participants get all AI results synced for free. English-only meetings need no key at all for transcripts; the key powers translation of other languages, Quick Pulse and Deep Synthesis. The key is stored only in this browser (localStorage) and sent straight to the API or your proxy — never to anyone else.</p>
     <div class="field"><input id="setKey" type="password" placeholder="sk-ant-… (leave blank to use server key)" autocomplete="off"></div>
+    <h3 style="font-size:13px;margin:16px 0 4px">Model (advanced — optional)</h3>
+    <p style="margin-bottom:6px">Leave blank to use the app's current model. If a model is ever retired, paste a newer model id here to switch instantly — no redeploy needed.</p>
+    <div class="field"><input id="setModel" placeholder="e.g. claude-haiku-4-5-20251001" autocomplete="off"></div>
+    <div id="modelNowNote" style="font-size:11.5px;color:var(--faint);margin-top:-4px"></div>
     <div style="display:flex;gap:8px;margin-top:16px">
       <button class="btn btn-ghost" onclick="closeSettings()">Cancel</button>
       <button class="btn btn-fable" onclick="saveSettings()">Save</button>
@@ -450,7 +456,27 @@ var CONFIG = {
   // the proxy uses it instead of the server's ANTHROPIC_API_KEY.
   PROXY_URL: "/api/claude",          // set to "" to use direct browser mode
   SERVER_HAS_KEY: false,             // set true ONLY if ANTHROPIC_API_KEY is set in Vercel env vars
-  MODEL_HAIKU: "claude-haiku-4-5-20251001",   // all AI runs on Haiku
+
+  // ---- Per-room token budget ------------------------------------------
+  // Hard ceiling on AI tokens one room may spend (input+output, estimated).
+  // When exhausted, AI calls stop and the moderator is told. Transcription,
+  // chat, voice/video keep working (they cost no tokens). Tune per plan.
+  ROOM_TOKEN_BUDGET: 150000,         // ~ a long meeting with several analyses
+  BUDGET_WARN_AT: 0.8,               // warn the moderator at 80% used
+
+  // ---- Model registry -------------------------------------------------
+  // To scale up / swap / decommission a model, change ONLY this block.
+  // Each role lists models newest→oldest; the app uses the first that works
+  // and auto-falls-back to the next if the API reports the model is gone.
+  // A saved override in Settings (per device) wins over everything here.
+  MODELS: {
+    fast: ["claude-haiku-4-5-20251001"],  // translation + quick pulse
+    deep: ["claude-haiku-4-5-20251001"]   // synopsis + cross-meeting (moderator)
+    // e.g. to add a new deep model later, just prepend it:
+    // deep: ["claude-opus-5-5", "claude-haiku-4-5-20251001"]
+  },
+  MODEL_HAIKU: "claude-haiku-4-5-20251001",   // kept for back-compat references
+
   FIREBASE: {
     apiKey: "AIzaSyA6iWkSalpENG7V16vI1OYmp5-53pURnK0",
     authDomain: "meet-ai-fc4c2.firebaseapp.com",
@@ -487,17 +513,45 @@ localStorage.setItem("meetos_uid", S.uid);
    Runtime settings — BYOK key + Tier 2 model (user-chosen)
    ============================================================ */
 var SETTINGS = {
-  userKey: localStorage.getItem("meetos_user_key") || ""
+  userKey: localStorage.getItem("meetos_user_key") || "",
+  modelOverride: localStorage.getItem("meetos_model") || ""  // optional manual model id
 };
-function tier2ModelId() { return CONFIG.MODEL_HAIKU; }
-function tier2Label() { return "Haiku"; }
+// Resolve the ordered candidate list for a role, honouring a manual override
+// and skipping any model the API has already told us is retired this session.
+var RETIRED = {};  // modelId -> true, learned at runtime from "model not found"
+function modelChain(role) {
+  var chain = [];
+  if (SETTINGS.modelOverride) chain.push(SETTINGS.modelOverride);
+  var reg = (CONFIG.MODELS && CONFIG.MODELS[role]) || [CONFIG.MODEL_HAIKU];
+  reg.forEach(function (m) { if (chain.indexOf(m) === -1) chain.push(m); });
+  var live = chain.filter(function (m) { return !RETIRED[m]; });
+  return live.length ? live : chain;   // if all look retired, still try them
+}
+function primaryModel(role) { return modelChain(role)[0]; }
+// Back-compat shims used throughout the app:
+function tier2ModelId() { return primaryModel("deep"); }
+function tier2Label() {
+  var id = tier2ModelId();
+  if (/haiku/i.test(id)) return "Haiku";
+  if (/opus/i.test(id)) return "Opus";
+  if (/sonnet/i.test(id)) return "Sonnet";
+  return id;
+}
 function openSettings() {
   $("setKey").value = SETTINGS.userKey;
+  if ($("setModel")) $("setModel").value = SETTINGS.modelOverride;
+  if ($("modelNowNote")) $("modelNowNote").textContent =
+    "Currently using: " + primaryModel("deep");
   $("settingsModal").classList.add("show");
 }
 function saveSettings() {
   SETTINGS.userKey = $("setKey").value.trim();
   localStorage.setItem("meetos_user_key", SETTINGS.userKey);
+  if ($("setModel")) {
+    SETTINGS.modelOverride = $("setModel").value.trim();
+    localStorage.setItem("meetos_model", SETTINGS.modelOverride);
+    RETIRED = {};  // a manual model change clears any session retirement flags
+  }
   $("settingsModal").classList.remove("show");
   refreshTierBadges();
   updateTokenEstimate();
@@ -506,9 +560,10 @@ function saveSettings() {
 }
 function closeSettings() { $("settingsModal").classList.remove("show"); }
 function refreshTierBadges() {
+  var lbl = tier2Label().toUpperCase();
   var b = $("tier2Badge"), b2 = $("tier2BadgeCross");
-  if (b) { b.textContent = "HAIKU"; b.className = "tier-tag tier-haiku"; }
-  if (b2) { b2.textContent = "HAIKU"; b2.className = "tier-tag tier-haiku"; }
+  if (b) { b.textContent = lbl; b.className = "tier-tag tier-haiku"; }
+  if (b2) { b2.textContent = lbl; b2.className = "tier-tag tier-haiku"; }
   var sb = $("synthBtn");
   if (sb && !sb.disabled) sb.innerHTML = "◈ Run Deep Synopsis";
 }
@@ -750,6 +805,7 @@ function enterRoom(code, title, pin, name) {
   localStorage.setItem("meetos_lang", MY_LANG); // user switches after key setup
   initLangSel();
   startTranslator();
+  budgetListen();
   if (!FIREBASE_OK) {
     var n = $("aiNotice");
     n.style.display = "block"; n.className = "notice warn";
@@ -831,6 +887,8 @@ function applyRolePermissions() {
   $("synthLaunch").querySelector("p").innerHTML = isMod
     ? "Claude Haiku reads the full transcript + chat and returns decisions with owners, action items with <em>confidence ratings</em>, open questions and unresolved tension. Ambiguous ownership is flagged low-confidence instead of invented."
     : "Only the room moderator can run Deep Synthesis (token cost control). Results appear here for everyone.";
+  renderActions();  // re-render so action-item controls match the role
+  renderBudget();   // budget bar is host-only
 }
 function shareRoom() {
   var base = location.origin + location.pathname;
@@ -1295,7 +1353,13 @@ function onChatMsg(msg) {
 /* ============================================================
    Action items
    ============================================================ */
+function requireMod(what) {
+  if (S.role === "moderator") return true;
+  toast("Only the host can " + (what || "do that"));
+  return false;
+}
 function addAction() {
+  if (!requireMod("add action items")) return;
   var input = $("actionInput"), text = input.value.trim();
   if (!text) return;
   input.value = "";
@@ -1310,6 +1374,7 @@ function writeAction(a) {
   else { S.actions["k" + Date.now() + Math.random()] = a; renderActions(); }
 }
 function toggleAction(key) {
+  if (!requireMod("mark action items done")) { renderActions(); return; }
   var a = S.actions[key]; if (!a) return;
   a.done = !a.done;
   if (FIREBASE_OK && S.room) db.ref("rooms/" + S.room + "/actions/" + key + "/done").set(a.done);
@@ -1317,6 +1382,7 @@ function toggleAction(key) {
 }
 var assignKey = null;
 function openAssign(key) {
+  if (!requireMod("assign action items")) return;
   assignKey = key;
   var a = S.actions[key]; if (!a) return;
   $("assignTaskText").textContent = a.task;
@@ -1341,16 +1407,30 @@ function assignTo(name) {
 }
 function closeAssign() { $("assignModal").classList.remove("show"); assignKey = null; }
 function renderActions() {
+  var isMod = S.role === "moderator";
+  // add-action row and hint are host-only
+  var addRow = $("addActionRow");
+  if (addRow) addRow.style.display = isMod ? "" : "none";
   var keys = Object.keys(S.actions || {});
-  if (!keys.length) { $("actionList").innerHTML = '<div style="color:var(--faint);font-size:13px;padding:4px 2px">Nothing assigned yet. Add manually or run Deep Synthesis.</div>'; return; }
+  if (!keys.length) {
+    $("actionList").innerHTML = '<div style="color:var(--faint);font-size:13px;padding:4px 2px">' +
+      (isMod ? "Nothing assigned yet. Add manually or run Deep Synopsis." :
+               "No action items yet — the host will add them.") + "</div>";
+    return;
+  }
   var html = "";
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i], a = S.actions[k];
-    html += '<div class="action-row">' +
-      '<input type="checkbox" ' + (a.done ? "checked" : "") + ' onchange="toggleAction(\'' + k + '\')">' +
+    var mine = a.owner && S.name && a.owner.toLowerCase() === S.name.toLowerCase();
+    html += '<div class="action-row"' + (mine ? ' style="border-color:rgba(167,139,250,.45)"' : "") + '>' +
+      (isMod
+        ? '<input type="checkbox" ' + (a.done ? "checked" : "") + ' onchange="toggleAction(\'' + k + '\')">'
+        : '<span style="width:17px;margin-top:2px;text-align:center;color:' + (a.done ? "var(--haiku)" : "var(--faint)") + '">' + (a.done ? "✓" : "○") + "</span>") +
       '<div class="body"><div class="task' + (a.done ? " done" : "") + '">' + esc(a.task) + '</div>' +
       '<div class="meta">' +
-      '<span onclick="openAssign(\'' + k + '\')" style="cursor:pointer">👤 ' + (a.owner ? esc(a.owner) : "assign") + '</span>' +
+      (isMod
+        ? '<span onclick="openAssign(\'' + k + '\')" style="cursor:pointer">👤 ' + (a.owner ? esc(a.owner) : "assign") + '</span>'
+        : '<span>👤 ' + (a.owner ? esc(a.owner) : "unassigned") + (mine ? " (you)" : "") + "</span>") +
       (a.deadline ? '<span>📅 ' + esc(a.deadline) + '</span>' : "") +
       '<span class="conf conf-' + esc(a.confidence || "high") + '">● ' + esc(a.confidence || "high") + '</span>' +
       '<span style="color:var(--faint)">' + (a.source === "fable" ? "◈ Haiku" : a.source === "haiku" ? "⚡ Haiku draft" : "manual") + '</span>' +
@@ -1377,12 +1457,21 @@ function checkAIConfig() {
     n.textContent = "Using your personal API key (BYOK) — tokens billed to your account.";
   } else { n.style.display = "none"; }
 }
-function callClaude(model, userPrompt, maxTokens) {
-  var body = {
-    model: model,
-    max_tokens: maxTokens || 2000,
-    messages: [{ role: "user", content: userPrompt }]
-  };
+// Accepts a concrete model id (e.g. "claude-haiku-4-5-...") OR a role name
+// ("fast" | "deep"). A role name walks the fallback chain from CONFIG.MODELS:
+// if the API reports a model is unknown/retired, that model is marked RETIRED
+// for the session and the next candidate is tried automatically.
+function isRetiredModelError(status, textLower) {
+  // Anthropic returns 404 model_not_found, or 400 with a "model" message, when
+  // a model id is unknown or decommissioned.
+  if (status === 404) return true;
+  if (status === 400 && /model/.test(textLower) &&
+      /(not found|does not exist|unknown|deprecat|decommission|no longer|invalid)/.test(textLower)) return true;
+  return false;
+}
+function oneCall(model, userPrompt, maxTokens) {
+  var body = { model: model, max_tokens: maxTokens || 2000,
+               messages: [{ role: "user", content: userPrompt }] };
   var url, headers;
   if (CONFIG.PROXY_URL) {
     url = CONFIG.PROXY_URL;
@@ -1400,14 +1489,92 @@ function callClaude(model, userPrompt, maxTokens) {
   }
   return fetch(url, { method: "POST", headers: headers, body: JSON.stringify(body) })
     .then(function (r) {
-      if (!r.ok) return r.text().then(function (t) { throw new Error("API " + r.status + ": " + t.slice(0, 140)); });
+      if (!r.ok) return r.text().then(function (t) {
+        var err = new Error("API " + r.status + ": " + t.slice(0, 140));
+        err.status = r.status; err.retired = isRetiredModelError(r.status, t.toLowerCase());
+        throw err;
+      });
       return r.json();
     })
     .then(function (data) {
       var out = "";
       (data.content || []).forEach(function (b) { if (b.type === "text") out += b.text; });
-      return out;
+      // real usage if the API/proxy returned it, else estimate from text length
+      var u = data.usage || {};
+      var used = (u.input_tokens || estimateTokens(userPrompt)) +
+                 (u.output_tokens || estimateTokens(out));
+      return { text: out, tokens: used };
     });
+}
+function callClaude(modelOrRole, userPrompt, maxTokens) {
+  // ---- budget gate (pre-flight) ----
+  var estIn = estimateTokens(userPrompt) + (maxTokens || 2000);
+  if (!budgetAllows(estIn)) {
+    return Promise.reject(new Error("Room AI budget reached (" +
+      CONFIG.ROOM_TOKEN_BUDGET.toLocaleString() + " tokens). Transcription & chat still work."));
+  }
+  var chain = (modelOrRole === "fast" || modelOrRole === "deep")
+    ? modelChain(modelOrRole)
+    : [modelOrRole];
+  var i = 0;
+  function attempt() {
+    var model = chain[i];
+    return oneCall(model, userPrompt, maxTokens).then(function (res) {
+      budgetAdd(res.tokens);          // meter actual usage
+      return res.text;                // callers still receive the text string
+    }).catch(function (e) {
+      if (e.retired) {
+        RETIRED[model] = true;
+        if (i + 1 < chain.length) {
+          i++;
+          toast("Model " + model.replace(/-\d{8}$/, "") + " unavailable — switching to " +
+                chain[i].replace(/-\d{8}$/, ""));
+          return attempt();
+        }
+      }
+      throw e;
+    });
+  }
+  return attempt();
+}
+
+/* ============================================================
+   Per-room token budget — shared tally via Firebase
+   ============================================================ */
+var BUDGET = { used: 0, warned: false };
+function budgetRemaining() { return Math.max(0, CONFIG.ROOM_TOKEN_BUDGET - BUDGET.used); }
+function budgetAllows(estTokens) { return BUDGET.used + (estTokens || 0) <= CONFIG.ROOM_TOKEN_BUDGET; }
+function budgetAdd(tokens) {
+  BUDGET.used += tokens || 0;
+  if (FIREBASE_OK && S.room)
+    db.ref("rooms/" + S.room + "/budget/used").set(BUDGET.used);
+  renderBudget();
+}
+function budgetListen() {
+  BUDGET.used = 0; BUDGET.warned = false;
+  if (!(FIREBASE_OK && S.room)) { renderBudget(); return; }
+  var ref = db.ref("rooms/" + S.room + "/budget/used");
+  ref.on("value", function (snap) { BUDGET.used = snap.val() || 0; renderBudget(); });
+  S.listeners.push(ref);
+}
+function renderBudget() {
+  var el = $("budgetBar");
+  if (!el || !BUDGET) return;
+  if (S.role !== "moderator") { el.style.display = "none"; return; }
+  var pct = Math.min(100, Math.round(BUDGET.used / CONFIG.ROOM_TOKEN_BUDGET * 100));
+  el.style.display = "block";
+  var col = pct >= 100 ? "var(--rec)" : pct >= CONFIG.BUDGET_WARN_AT * 100 ? "var(--amber)" : "var(--haiku)";
+  el.innerHTML =
+    '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:4px">' +
+    '<span>Room AI budget</span><span class="mono">' + BUDGET.used.toLocaleString() + " / " +
+    CONFIG.ROOM_TOKEN_BUDGET.toLocaleString() + "</span></div>" +
+    '<div style="height:5px;background:var(--panel2);border-radius:3px;overflow:hidden">' +
+    '<div style="height:100%;width:' + pct + '%;background:' + col + ';transition:width .3s"></div></div>' +
+    (pct >= 100 ? '<div style="font-size:11px;color:var(--rec);margin-top:4px">Budget reached — AI paused. Transcription & chat continue.</div>' : "");
+  if (pct >= CONFIG.BUDGET_WARN_AT * 100 && pct < 100 && !BUDGET.warned) {
+    BUDGET.warned = true;
+    toast("Room AI budget " + pct + "% used");
+  }
 }
 function parseJSONLoose(text) {
   var clean = text.replace(/```json/gi, "").replace(/```/g, "").trim();
@@ -1445,6 +1612,7 @@ function stopTranslator() {
 }
 function translateTick() {
   if (XLAT.busy || S.ended || !canModAI()) return;
+  if (!budgetAllows(500)) return;   // budget exhausted — stop translating silently (bar shows why)
   var pending = [];
   for (var i = 0; i < S.transcript.length && pending.length < 20; i++) {
     var l = S.transcript[i];
@@ -1457,7 +1625,7 @@ function translateTick() {
     return (i + 1) + ". [" + l.lang + "] " + l.text;
   }).join("\n");
   var prompt = "Translate each numbered line into natural conversational English, preserving meaning and tone. Respond ONLY with a JSON array of strings, exactly " + pending.length + " items, same order, no markdown.\n\n" + numbered;
-  callClaude(CONFIG.MODEL_HAIKU, prompt, 1200)
+  callClaude("fast", prompt, 1200)
     .then(function (text) {
       var arr = parseJSONLoose(text);
       pending.forEach(function (l, i) {
@@ -1488,6 +1656,7 @@ function translateTick() {
 function runQuickPulse() {
   if (S.role !== "moderator") { toast("The moderator runs AI — results appear here for everyone"); return; }
   if (!S.transcript.length) { toast("Nothing to summarize yet"); return; }
+  if (!budgetAllows(1000)) { toast("Room AI budget reached — can't run pulse"); return; }
   var recent = transcriptText(S.transcript).slice(-4000);
   var prompt = "You summarize live meetings. From this transcript window produce:\n" +
     "1. synopsis: a plain 2-3 sentence summary of where the meeting stands\n" +
@@ -1496,7 +1665,7 @@ function runQuickPulse() {
     "Respond ONLY with JSON, no markdown: {\"synopsis\":\"...\",\"key_points\":[\"...\"],\"action_items\":[{\"task\":\"...\",\"owner\":\"\"}]}\n\nTRANSCRIPT:\n" + recent;
   var btn = $("pulseBtn");
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Reading…';
-  callClaude(CONFIG.MODEL_HAIKU, prompt, 400)
+  callClaude("fast", prompt, 400)
     .then(function (text) {
       var data = parseJSONLoose(text);
       if (FIREBASE_OK && S.room)
@@ -1561,6 +1730,7 @@ function buildSynthesisPrompt(tText, cText, names) {
 function runDeepSynthesis() {
   if (S.role !== "moderator") { toast("Moderator only"); return; }
   if (S.transcript.length < 3) { toast("Transcript too short for deep synthesis"); return; }
+  if (!budgetAllows(5000)) { toast("Room AI budget reached — can't run synopsis"); return; }
   var tText = transcriptText(S.transcript);
   var cText = S.chat.map(function (c) { return c.who + ": " + c.text; }).join("\n");
   var names = [S.name];
@@ -1570,7 +1740,7 @@ function runDeepSynthesis() {
   var prompt = buildSynthesisPrompt(tText, cText, names);
   var btn = $("synthBtn");
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Haiku is analysing…';
-  callClaude(tier2ModelId(), prompt, 4000)
+  callClaude("deep", prompt, 4000)
     .then(function (text) {
       var data = parseJSONLoose(text);
       var record = { json: JSON.stringify(data), by: S.name, at: Date.now(), model: tier2ModelId() };
@@ -1819,7 +1989,7 @@ function exportSynthesisPDF() {
       var mod = people.filter(function (p) { return p.role === "moderator"; })
                       .map(function (p) { return p.name; }).join(", ") || S.name;
       doc.text("Room " + (S.room || "\u2014") + "  \u00B7  " + new Date(syn.at).toLocaleString() +
-               "  \u00B7  Moderator: " + mod + "  \u00B7  Engine: claude-haiku", M, 86);
+               "  \u00B7  Moderator: " + mod + "  \u00B7  Engine: " + primaryModel("deep"), M, 86);
       doc.setTextColor(120, 126, 138);
       doc.text(S.transcript.length + " transcript lines analysed", M, 102);
       y = 150;
@@ -1934,7 +2104,7 @@ function runCrossSynthesis() {
       '{"recurring_blockers":["..."],"slipping_items":["items promised earlier and still open"],' +
       '"decision_reversals":["..."],"themes":["..."],"recommendation":"one paragraph for the moderator"}';
     btn.innerHTML = '<span class="spinner"></span> Haiku cross-referencing…';
-    return callClaude(tier2ModelId(), prompt, 3000);
+    return callClaude("deep", prompt, 3000);
   }).then(function (text) {
     var d = parseJSONLoose(text);
     function ul(items) {
