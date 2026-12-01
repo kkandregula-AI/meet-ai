@@ -193,6 +193,10 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
 .avatar.mod{border-color:var(--fable)}
 .pcell .pname{font-size:10px;color:var(--dim);max-width:56px;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
+.pav-wrap{position:relative}
+.live-dot{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;border-radius:50%;
+  background:var(--rec);border:2px solid var(--panel);animation:pulse 1.4s infinite}
+.pcell .pmute{font-size:8.5px;color:var(--amber);margin-top:1px}
 .avatar-pick{display:flex;align-items:center;gap:11px;margin-bottom:12px}
 .avatar-pick .avatar{width:48px;height:48px;cursor:pointer}
 .avatar-pick span{font-size:12.5px;color:var(--dim)}
@@ -670,13 +674,22 @@ function renderPStrip() {
   var seen = {};
   for (var uid in S.participants) {
     people.push({ uid: uid, name: S.participants[uid].name,
-                  role: S.participants[uid].role, avatar: S.participants[uid].avatar });
+                  role: S.participants[uid].role, avatar: S.participants[uid].avatar,
+                  rec: S.participants[uid].rec });
     seen[uid] = true;
   }
-  if (!seen[S.uid]) people.unshift({ uid: S.uid, name: S.name, role: S.role, avatar: MY_AVATAR });
+  if (!seen[S.uid]) people.unshift({ uid: S.uid, name: S.name, role: S.role, avatar: MY_AVATAR, rec: S.recOn });
+  var isMod = S.role === "moderator";
   strip.innerHTML = people.map(function (p) {
-    return '<div class="pcell">' + avatarHTML(p) +
-      '<div class="pname">' + esc(p.uid === S.uid ? "You" : p.name) + "</div></div>";
+    var live = p.rec ? '<span class="live-dot" title="recording"></span>' : "";
+    // moderator can request-stop another live participant's recording
+    var mute = (isMod && p.uid !== S.uid && p.rec)
+      ? ' onclick="requestMute(\'' + p.uid + '\',\'' + esc(p.name).replace(/'/g, "\\'") + '\')" style="cursor:pointer"'
+      : "";
+    var hint = (isMod && p.uid !== S.uid && p.rec) ? '<div class="pmute">tap to stop</div>' : "";
+    return '<div class="pcell"' + mute + '>' +
+      '<div class="pav-wrap">' + avatarHTML(p) + live + '</div>' +
+      '<div class="pname">' + esc(p.uid === S.uid ? "You" : p.name) + "</div>" + hint + "</div>";
   }).join("");
 }
 
@@ -818,8 +831,9 @@ function enterRoom(code, title, pin, name) {
   if (FIREBASE_OK) attachListeners(code);
   if (FIREBASE_OK) {
     var pref = db.ref("rooms/" + code + "/participants/" + S.uid);
-    pref.set({ name: name, role: S.role, joinedAt: Date.now(), avatar: MY_AVATAR || null });
+    pref.set({ name: name, role: S.role, joinedAt: Date.now(), avatar: MY_AVATAR || null, rec: false });
     pref.onDisconnect().remove();
+    watchMuteRequests();
   }
 }
 function leaveRoom() {
@@ -1084,12 +1098,44 @@ function startRec() {
   try { rec.start(); } catch (e) { toast("Could not start microphone"); return; }
   S.recognition = rec; S.recOn = true; S._recAnnounced = false;
   $("recPill").classList.add("live"); $("recLabel").textContent = "Live";
+  setRecStatus(true);
 }
 function stopRec() {
   S.recOn = false;
   if (S.recognition) { try { S.recognition.stop(); } catch (e) {} S.recognition = null; }
   showInterim("");
   $("recPill").classList.remove("live"); $("recLabel").textContent = "Record";
+  setRecStatus(false);
+}
+// Publish this device's recording status so the strip can show live dots.
+function setRecStatus(on) {
+  if (FIREBASE_OK && S.room)
+    db.ref("rooms/" + S.room + "/participants/" + S.uid + "/rec").set(!!on);
+  if (S.participants[S.uid]) S.participants[S.uid].rec = !!on;
+  renderPStrip();
+}
+// Moderator asks a participant's device to stop recording (cooperative mute —
+// a browser can't force-silence another device's mic, so the app obeys a signal).
+function requestMute(uid, name) {
+  if (S.role !== "moderator") return;
+  if (!FIREBASE_OK || !S.room) { toast("Mute needs realtime sync (Firebase)"); return; }
+  db.ref("rooms/" + S.room + "/mute/" + uid).set(Date.now());
+  toast("Asked " + name + " to stop recording");
+}
+// Each device watches its own mute flag and stops when the moderator sets it.
+function watchMuteRequests() {
+  if (!(FIREBASE_OK && S.room)) return;
+  var ref = db.ref("rooms/" + S.room + "/mute/" + S.uid);
+  ref.on("value", function (snap) {
+    if (snap.val() && S.recOn) {
+      stopRec();
+      toast("The host stopped your recording");
+      snap.ref.remove();   // consume the request
+    } else if (snap.val()) {
+      snap.ref.remove();   // stale flag, clear it
+    }
+  });
+  S.listeners.push(ref);
 }
 function pushTranscript(text) {
   if (!text) return;
