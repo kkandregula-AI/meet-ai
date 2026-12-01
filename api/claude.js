@@ -1,9 +1,10 @@
 // MeetOS — Vercel serverless proxy for the Anthropic API
 // Keeps ANTHROPIC_API_KEY server-side. Set it in Vercel → Project → Settings → Environment Variables.
 
-const ALLOWED_MODELS = new Set([
-  "claude-haiku-4-5-20251001",   // all MeetOS AI runs on Haiku
-]);
+// Prefix allowlist: any current/future Claude model passes, so scaling up or
+// swapping a model in index.html's CONFIG.MODELS needs NO proxy change.
+// (Tighten to an exact Set here only if you want to pin specific models.)
+const MODEL_PREFIX = "claude-";
 
 const MAX_TOKENS_CAP = 4000;     // hard server-side cost ceiling
 
@@ -18,8 +19,9 @@ export default async function handler(req, res) {
   if (!apiKey) return res.status(500).json({ error: "No API key: set ANTHROPIC_API_KEY or send x-user-key (BYOK)" });
 
   const body = req.body || {};
-  if (!ALLOWED_MODELS.has(body.model)) {
-    return res.status(400).json({ error: "Model not allowed: " + body.model });
+  if (typeof body.model !== "string" || !body.model.startsWith(MODEL_PREFIX)) {
+    // 403 (not 404/400-model) so the client does NOT treat this as "model retired"
+    return res.status(403).json({ error: "Model not permitted by proxy: " + body.model });
   }
   body.max_tokens = Math.min(body.max_tokens || 1000, MAX_TOKENS_CAP);
 
