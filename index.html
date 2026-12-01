@@ -333,6 +333,7 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
       <div class="notice warn" id="langNote" style="display:none;margin:10px 16px 0;font-size:12px"></div>
       <div class="scroll" id="transcriptScroll">
         <div class="empty" id="transcriptEmpty">No transcript yet.<br><b>Tap Record</b> — speech stays free, no tokens spent.</div>
+        <div class="notice warn" id="xlatNeedKey" style="display:none;margin-bottom:12px;cursor:pointer" onclick="openSettings()">🔑 These lines are in another language. Add an Anthropic API key in ⚙ Settings to translate them into English. Tap here.</div>
         <div id="transcriptList"></div>
       </div>
     </div>
@@ -560,6 +561,8 @@ function saveSettings() {
   refreshTierBadges();
   updateTokenEstimate();
   checkAIConfig();
+  updateXlatBanner();
+  if (keyAvailable() && S.recOn) { clearTimeout(XLAT.fast); XLAT.fast = setTimeout(translateTick, 300); } // key added mid-meeting → catch up
   toast("Settings saved");
 }
 function closeSettings() { $("settingsModal").classList.remove("show"); }
@@ -1160,6 +1163,15 @@ function onTranscriptLine(line, key) {
     clearTimeout(XLAT.fast);
     XLAT.fast = setTimeout(translateTick, 900);
   }
+  updateXlatBanner();
+}
+// Show a nudge when non-English lines exist but can't be translated (no key).
+function updateXlatBanner() {
+  var el = $("xlatNeedKey");
+  if (!el) return;
+  var hasUntranslated = S.transcript.some(function (l) { return !isEnglish(l) && !l.en; });
+  var canTranslate = (typeof keyAvailable === "function") && keyAvailable();
+  el.style.display = (hasUntranslated && !canTranslate) ? "block" : "none";
 }
 function onTranscriptChanged(line, key) {
   for (var i = 0; i < S.transcript.length; i++) {
@@ -1168,6 +1180,7 @@ function onTranscriptChanged(line, key) {
       S.transcript[i] = line;
       var div = $("tl-" + key);
       if (div) renderTLine(div, line);
+      updateXlatBanner();
       return;
     }
   }
