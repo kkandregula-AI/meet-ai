@@ -1030,6 +1030,15 @@ function setLang(code) {
       toast("Note: English translation depends on the moderator having an API key");
     }
   }
+  // iPhone can't capture Telugu and several Indian languages — warn immediately.
+  var weakIOS = ["te-", "ta-", "kn-", "ml-", "mr-", "bn-", "gu-", "ur-"].some(function (p) {
+    return code.indexOf(p) === 0;
+  });
+  if (IS_IOS && weakIOS) {
+    var langName = ($("langSel") && $("langSel").selectedOptions[0])
+      ? $("langSel").selectedOptions[0].textContent.trim() : code;
+    window.alert("⚠ " + langName + " does not work on iPhone.\n\nApple's speech engine can't recognise it, so nothing will be transcribed. On iPhone, use English or Hindi.\n\nFor " + langName + ", the speaker needs to join from Android Chrome.");
+  }
   MY_LANG = code;
   localStorage.setItem("meetos_lang", code);
   // Hot-swap the recognizer language. iOS needs a beat to release the mic
@@ -1064,10 +1073,11 @@ function updateLangNote() {
     "but translating them into the English transcript uses the <b>moderator's Anthropic API key</b> " +
     "(Haiku, batched — very low cost). No key → lines stay in the original language.";
   if (IS_IOS && weakOnIOS) {
-    msg = "⚠ <b>iPhone limitation:</b> Safari's speech engine may not recognize " +
-      "this language (e.g. Telugu) and lines may never appear. For reliable English " +
-      "transcripts on iPhone, <b>speak in English</b> (Hindi also works). " +
-      "Telugu &amp; other Indian languages work best on <b>Android Chrome</b>.<br><br>" + msg;
+    var lname = ($("langSel") && $("langSel").selectedOptions[0])
+      ? $("langSel").selectedOptions[0].textContent.trim() : "this language";
+    msg = "⚠ <b>" + lname + " does not work on iPhone.</b> Apple's speech engine can't " +
+      "recognise it — nothing will be transcribed. On iPhone, <b>use English or Hindi</b>. " +
+      "For " + lname + ", the speaker must join from <b>Android Chrome</b>.<br><br>" + msg;
     n.className = "notice warn";
   } else {
     n.className = "notice";
@@ -1087,21 +1097,40 @@ function startRec() {
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast("Speech recognition not supported in this browser"); return; }
   var rec = new SR();
-  rec.continuous = true; rec.interimResults = true; rec.lang = MY_LANG;
+  // iOS Safari often keeps non-English results "interim" forever in continuous
+  // mode, so lines never finalize or translate. Non-continuous + restart-on-end
+  // forces a finalize at each pause. Android handles continuous fine.
+  rec.continuous = !IS_IOS;
+  rec.interimResults = true; rec.lang = MY_LANG;
   rec.onresult = function (e) {
     var interim = "";
     for (var i = e.resultIndex; i < e.results.length; i++) {
       var txt = e.results[i][0].transcript;
-      if (e.results[i].isFinal) pushTranscript(txt.trim());
+      if (e.results[i].isFinal) { pushTranscript(txt.trim()); S._stuckInterim = ""; }
       else interim += txt;
     }
     showInterim(interim);
+    // Watchdog: if interim text sits unchanged (never fires isFinal), force a
+    // stop after a pause — that commits the result and onend restarts us.
+    if (interim) {
+      S._stuckInterim = interim;
+      clearTimeout(S._finalizeT);
+      S._finalizeT = setTimeout(function () {
+        if (S.recOn && S._stuckInterim && S.recognition) {
+          try { S.recognition.stop(); } catch (e) {}  // → fires final + onend → restart
+        }
+      }, 2000);
+    }
   };
   rec.onstart = function () {
     S._micGranted = true;   // permission confirmed — any later not-allowed isn't about the mic
     if (!S._recAnnounced) { toast("Mic listening (" + MY_LANG + ") — speak now"); S._recAnnounced = true; }
   };
-  rec.onend = function () { if (S.recOn) { try { rec.start(); } catch (e) {} } };
+  rec.onend = function () {
+    // If a stuck interim was never committed as final, commit it now (iOS).
+    if (S._stuckInterim) { pushTranscript(S._stuckInterim.trim()); S._stuckInterim = ""; showInterim(""); }
+    if (S.recOn) { try { rec.start(); } catch (e) {} }
+  };
   rec.onerror = function (e) {
     var isEn = MY_LANG.indexOf("en") === 0;
     if (e.error === "language-not-supported" ||
@@ -1129,6 +1158,7 @@ function startRec() {
 }
 function stopRec() {
   S.recOn = false;
+  clearTimeout(S._finalizeT); S._stuckInterim = "";
   if (S.recognition) { try { S.recognition.stop(); } catch (e) {} S.recognition = null; }
   showInterim("");
   $("recPill").classList.remove("live"); $("recLabel").textContent = "Record";
