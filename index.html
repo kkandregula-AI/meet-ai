@@ -1025,7 +1025,8 @@ function saveOrShareFile(blob, filename, niceType) {
   try {
     var file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: filename })
+      // Share ONLY the file — no title/text, or iOS saves the title as a 2nd text file.
+      navigator.share({ files: [file] })
         .then(function () { toast("Shared: choose Save to Files, WhatsApp, or email"); })
         .catch(function () { plainDownload(blob, filename); });
       return;
@@ -1046,7 +1047,6 @@ function downloadTranscript() {
   var md = transcriptMarkdown();
   var blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
   saveOrShareFile(blob, "meetos-" + (S.room || "meeting") + "-transcript.md", "Markdown transcript");
-  copyText(md);
 }
 
 /* ============================================================
