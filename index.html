@@ -416,12 +416,17 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
 <!-- AV mode chooser -->
 <div class="modal-bg" id="avModal">
   <div class="modal">
-    <h3>Connect with the room</h3>
-    <p>Pick one — browser apps can't reliably do voice + video + transcription all at once on phones.</p>
+    <h3>🎥 Video calls — read this first</h3>
+    <div style="background:rgba(167,139,250,.1);border:1px solid rgba(167,139,250,.35);border-radius:12px;padding:13px 15px;margin:4px 0 14px;font-size:13px;line-height:1.5">
+      <b style="color:var(--fable)">MeetOS is a note-taker &amp; synthesis tool — not a video-call app.</b>
+      <div style="color:var(--dim);margin-top:7px">For a real video meeting, run <b style="color:var(--text)">WhatsApp / Meet / Zoom</b> on one device for face &amp; voice, and keep <b style="color:var(--text)">MeetOS on a second device</b> (a laptop) to transcribe and build the synopsis, action items &amp; PDF minutes.</div>
+      <div style="color:var(--faint);margin-top:7px;font-size:12px">Why two devices? A phone gives only one app the microphone — the call holds it, so MeetOS on the same phone can't transcribe. A separate device has its own mic.</div>
+    </div>
+    <p style="font-size:12px;margin-bottom:10px">MeetOS's own video/voice (below) is a lightweight extra, not a full call — a phone browser can't do voice + video + transcription at once, so pick one:</p>
     <button class="btn btn-fable" style="margin-bottom:9px" onclick="startAV('voice')">🔊 Voice call — hear each other, photo tiles shown</button>
     <button class="btn btn-ghost" style="margin-bottom:9px" onclick="startAV('video')">🎥 Video (silent) — see each other, mic stays free for transcription</button>
     <button class="btn btn-ghost" style="margin-bottom:9px" onclick="stopVideo();closeAV()">⏹ Turn off voice &amp; video</button>
-    <p style="margin-top:6px;font-size:11.5px">⚠ On iPhone, Voice call and Record (transcription) may conflict — if transcript lines stop, use one at a time on that device.</p>
+    <p style="margin-top:2px;font-size:11.5px">⚠ On iPhone, Voice call and Record (transcription) may conflict — if transcript lines stop, use one at a time on that device.</p>
     <button class="btn btn-ghost" onclick="closeAV()">Cancel</button>
   </div>
 </div>
@@ -1777,7 +1782,7 @@ function callClaude(modelOrRole, userPrompt, maxTokens) {
   var estIn = estimateTokens(userPrompt) + (maxTokens || 2000);
   if (!budgetAllows(estIn)) {
     return Promise.reject(new Error("Room AI budget reached (" +
-      CONFIG.ROOM_TOKEN_BUDGET.toLocaleString() + " tokens). Transcription & chat still work."));
+      CONFIG.ROOM_TOKEN_BUDGET.toLocaleString("en-IN") + " tokens). Transcription & chat still work."));
   }
   var chain = (modelOrRole === "fast" || modelOrRole === "deep")
     ? modelChain(modelOrRole)
@@ -1832,8 +1837,8 @@ function renderBudget() {
   var col = pct >= 100 ? "var(--rec)" : pct >= CONFIG.BUDGET_WARN_AT * 100 ? "var(--amber)" : "var(--haiku)";
   el.innerHTML =
     '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-bottom:4px">' +
-    '<span>Room AI budget</span><span class="mono">' + BUDGET.used.toLocaleString() + " / " +
-    CONFIG.ROOM_TOKEN_BUDGET.toLocaleString() + "</span></div>" +
+    '<span>Room AI budget (tokens)</span><span class="mono">' + BUDGET.used.toLocaleString("en-IN") + " / " +
+    CONFIG.ROOM_TOKEN_BUDGET.toLocaleString("en-IN") + " tokens</span></div>" +
     '<div style="height:5px;background:var(--panel2);border-radius:3px;overflow:hidden">' +
     '<div style="height:100%;width:' + pct + '%;background:' + col + ';transition:width .3s"></div></div>' +
     (pct >= 100 ? '<div style="font-size:11px;color:var(--rec);margin-top:4px">Budget reached — AI paused. Transcription & chat continue.</div>' : "");
