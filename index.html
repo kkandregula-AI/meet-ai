@@ -431,7 +431,12 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
   <div class="modal">
     <h3>⚙ AI settings</h3>
     <p><b>Only the moderator needs a key</b> — participants get all AI results synced for free. English-only meetings need no key at all for transcripts; the key powers translation of other languages, Quick Pulse and Deep Synthesis. The key is stored only in this browser (localStorage) and sent straight to the API or your proxy — never to anyone else.</p>
-    <div class="field"><input id="setKey" type="password" placeholder="sk-ant-… (leave blank to use server key)" autocomplete="off"></div>
+    <div class="field"><input id="setKey" type="password" placeholder="Anthropic key · sk-ant-… (synopsis, action items, translation)" autocomplete="off"></div>
+
+    <h3 style="font-size:13px;margin:16px 0 4px">🎙 OpenAI key — for non-English speech <span style="font-weight:400;color:var(--faint)">(optional)</span></h3>
+    <p style="margin-bottom:6px">Needed only to speak <b>non-English on iPhone</b> (and for faster multilingual on any device). Audio is transcribed &amp; translated to English by OpenAI Whisper — works where the phone's own engine can't (e.g. Telugu on iPhone). ~₹0.5/min. <b>English meetings never need this.</b></p>
+    <div class="field"><input id="setOpenai" type="password" placeholder="OpenAI key · sk-… (leave blank to skip)" autocomplete="off"></div>
+
     <h3 style="font-size:13px;margin:16px 0 4px">Model (advanced — optional)</h3>
     <p style="margin-bottom:6px">Leave blank to use the app's current model. If a model is ever retired, paste a newer model id here to switch instantly — no redeploy needed.</p>
     <div class="field"><input id="setModel" placeholder="e.g. claude-haiku-4-5-20251001" autocomplete="off"></div>
@@ -470,6 +475,7 @@ var CONFIG = {
   // own key in Settings (BYOK), it is forwarded via the x-user-key header and
   // the proxy uses it instead of the server's ANTHROPIC_API_KEY.
   PROXY_URL: "/api/claude",          // set to "" to use direct browser mode
+  WHISPER_PROXY: "/api/whisper",     // OpenAI Whisper proxy (speech→English)
   SERVER_HAS_KEY: false,             // set true ONLY if ANTHROPIC_API_KEY is set in Vercel env vars
 
   // ---- Per-room token budget ------------------------------------------
@@ -529,8 +535,10 @@ localStorage.setItem("meetos_uid", S.uid);
    ============================================================ */
 var SETTINGS = {
   userKey: localStorage.getItem("meetos_user_key") || "",
+  openaiKey: localStorage.getItem("meetos_openai_key") || "",  // for Whisper speech→English
   modelOverride: localStorage.getItem("meetos_model") || ""  // optional manual model id
 };
+function whisperAvailable() { return !!SETTINGS.openaiKey; }
 // Resolve the ordered candidate list for a role, honouring a manual override
 // and skipping any model the API has already told us is retired this session.
 var RETIRED = {};  // modelId -> true, learned at runtime from "model not found"
@@ -554,6 +562,7 @@ function tier2Label() {
 }
 function openSettings() {
   $("setKey").value = SETTINGS.userKey;
+  if ($("setOpenai")) $("setOpenai").value = SETTINGS.openaiKey;
   if ($("setModel")) $("setModel").value = SETTINGS.modelOverride;
   if ($("modelNowNote")) $("modelNowNote").textContent =
     "Currently using: " + primaryModel("deep");
@@ -562,6 +571,10 @@ function openSettings() {
 function saveSettings() {
   SETTINGS.userKey = $("setKey").value.trim();
   localStorage.setItem("meetos_user_key", SETTINGS.userKey);
+  if ($("setOpenai")) {
+    SETTINGS.openaiKey = $("setOpenai").value.trim();
+    localStorage.setItem("meetos_openai_key", SETTINGS.openaiKey);
+  }
   if ($("setModel")) {
     SETTINGS.modelOverride = $("setModel").value.trim();
     localStorage.setItem("meetos_model", SETTINGS.modelOverride);
@@ -572,6 +585,7 @@ function saveSettings() {
   updateTokenEstimate();
   checkAIConfig();
   updateXlatBanner();
+  updateLangNote();
   if (keyAvailable() && S.recOn) { clearTimeout(XLAT.fast); XLAT.fast = setTimeout(translateTick, 300); } // key added mid-meeting → catch up
   toast("Settings saved");
 }
@@ -810,6 +824,7 @@ function joinRoom() {
 }
 function enterRoom(code, title, pin, name) {
   S.room = code; S.pin = pin; S.name = name; S.ended = false;
+  S.recOn = false; S.whisperOn = false;
   S.transcript = []; S.chat = []; S.actions = {}; S.participants = {};
   var oldWrap = $("wrapUp"); if (oldWrap) oldWrap.remove();
   $("recPill").style.display = "";   // restore controls hidden by a previous
@@ -1030,22 +1045,24 @@ function setLang(code) {
       toast("Note: English translation depends on the moderator having an API key");
     }
   }
-  // iPhone can't capture Telugu and several Indian languages — warn immediately.
+  // iPhone can't capture Telugu etc. with the device engine — but an OpenAI
+  // (Whisper) key makes it work. Only warn when there's NO Whisper key.
   var weakIOS = ["te-", "ta-", "kn-", "ml-", "mr-", "bn-", "gu-", "ur-"].some(function (p) {
     return code.indexOf(p) === 0;
   });
-  if (IS_IOS && weakIOS) {
+  if (IS_IOS && weakIOS && !whisperAvailable()) {
     var langName = ($("langSel") && $("langSel").selectedOptions[0])
       ? $("langSel").selectedOptions[0].textContent.trim() : code;
-    window.alert("⚠ " + langName + " does not work on iPhone.\n\nApple's speech engine can't recognise it, so nothing will be transcribed. On iPhone, use English or Hindi.\n\nFor " + langName + ", the speaker needs to join from Android Chrome.");
+    window.alert("⚠ " + langName + " needs an OpenAI key on iPhone.\n\nApple's own speech engine can't recognise it. Add an OpenAI key in ⚙ Settings and MeetOS will transcribe it via Whisper (works on iPhone). Otherwise, use English/Hindi here, or Android Chrome.");
+  } else if (code.indexOf("en") !== 0 && whisperAvailable()) {
+    toast(code.split("-")[0] + " → English via Whisper (works on iPhone)");
   }
   MY_LANG = code;
   localStorage.setItem("meetos_lang", code);
-  // Hot-swap the recognizer language. iOS needs a beat to release the mic
-  // session before a restart, else it throws a false "not-allowed".
-  if (S.recOn) {
+  // Hot-swap recognizer. Works for both Web Speech and Whisper modes.
+  if (S.recOn || S.whisperOn) {
     stopRec();
-    setTimeout(function () { if (!S.recOn) startRec(); }, 400);
+    setTimeout(function () { if (!S.recOn && !S.whisperOn) startRec(); }, 400);
   }
   updateLangNote();
   toast("Speaking language: " + code);
@@ -1066,22 +1083,29 @@ function updateLangNote() {
       "Anthropic API key in ⚙ Settings.";
     return;
   }
+  var lname = ($("langSel") && $("langSel").selectedOptions[0])
+    ? $("langSel").selectedOptions[0].textContent.trim() : "this language";
   var weakOnIOS = ["te-", "ta-", "kn-", "ml-", "mr-", "bn-", "gu-", "ur-"].some(function (p) {
     return MY_LANG.indexOf(p) === 0;
   });
-  var msg = "ℹ️ <b>English needs no AI key.</b> Speaking other languages is also free to capture, " +
-    "but translating them into the English transcript uses the <b>moderator's Anthropic API key</b> " +
-    "(Haiku, batched — very low cost). No key → lines stay in the original language.";
-  if (IS_IOS && weakOnIOS) {
-    var lname = ($("langSel") && $("langSel").selectedOptions[0])
-      ? $("langSel").selectedOptions[0].textContent.trim() : "this language";
-    msg = "⚠ <b>" + lname + " does not work on iPhone.</b> Apple's speech engine can't " +
-      "recognise it — nothing will be transcribed. On iPhone, <b>use English or Hindi</b>. " +
-      "For " + lname + ", the speaker must join from <b>Android Chrome</b>.<br><br>" + msg;
-    n.className = "notice warn";
+  var msg, cls = "notice";
+  if (whisperAvailable()) {
+    // Whisper path — works on every device, including iPhone, for all languages.
+    msg = "🎙 <b>" + lname + " → English via Whisper.</b> Speak, then pause — OpenAI transcribes " +
+      "and translates to English on any device, iPhone included. (~₹0.5/min, OpenAI key.)";
+    cls = "notice";
+  } else if (IS_IOS && weakOnIOS) {
+    msg = "⚠ <b>" + lname + " needs an OpenAI key on iPhone.</b> Apple's engine can't recognise it. " +
+      "Add an OpenAI key in ⚙ Settings → MeetOS transcribes it via Whisper (works on iPhone). " +
+      "Otherwise use English/Hindi here, or Android Chrome.";
+    cls = "notice warn";
   } else {
-    n.className = "notice";
+    msg = "ℹ️ <b>English needs no AI key.</b> Speaking other languages is free to capture here " +
+      "(Android handles Indian languages best); translating to the English transcript uses the " +
+      "<b>moderator's Anthropic key</b>. For iPhone + Indian languages, add an OpenAI key (Whisper).";
+    cls = "notice";
   }
+  n.className = cls;
   n.style.display = "block";
   n.style.margin = "10px 16px 0";
   n.style.fontSize = "12px";
@@ -1092,8 +1116,11 @@ function initLangSel() {
   if (sel) sel.value = MY_LANG;
   updateLangNote();
 }
-function toggleRec() { S.recOn ? stopRec() : startRec(); }
+function toggleRec() { (S.recOn || S.whisperOn) ? stopRec() : startRec(); }
+function nonEnglishLang() { return MY_LANG.indexOf("en") !== 0; }
 function startRec() {
+  // Non-English + OpenAI key → use Whisper (works on iPhone, all languages).
+  if (nonEnglishLang() && whisperAvailable()) { startWhisperRec(); return; }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast("Speech recognition not supported in this browser"); return; }
   var rec = new SR();
@@ -1157,10 +1184,134 @@ function startRec() {
   setRecStatus(true);
 }
 function stopRec() {
+  if (S.whisperOn) { stopWhisperRec(); return; }
   S.recOn = false;
   clearTimeout(S._finalizeT); S._stuckInterim = "";
   if (S.recognition) { try { S.recognition.stop(); } catch (e) {} S.recognition = null; }
   showInterim("");
+  $("recPill").classList.remove("live"); $("recLabel").textContent = "Record";
+  setRecStatus(false);
+}
+
+/* ============================================================
+   Whisper mode — audio capture + OpenAI speech→English.
+   Used for non-English speech when an OpenAI key is set. Works on
+   every device (iPhone included) because it only records audio;
+   Whisper does the language work in the cloud, translating straight
+   to English. Segments are cut on a pause (silence detection).
+   ============================================================ */
+var WH = { recorder: null, stream: null, ac: null, analyser: null,
+           chunks: [], silenceT: null, maxT: null, vadRAF: null, mime: "" };
+function startWhisperRec() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    toast("Audio recording not supported here — use English, or Android Chrome"); return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(function (stream) {
+      WH.stream = stream;
+      WH.mime = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4"
+              : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
+      // Silence detection via Web Audio
+      try {
+        WH.ac = new (window.AudioContext || window.webkitAudioContext)();
+        var src = WH.ac.createMediaStreamSource(stream);
+        WH.analyser = WH.ac.createAnalyser(); WH.analyser.fftSize = 512;
+        src.connect(WH.analyser);
+      } catch (e) { WH.analyser = null; }
+      S.whisperOn = true; S.recOn = false;
+      $("recPill").classList.add("live"); $("recLabel").textContent = "Live";
+      setRecStatus(true);
+      showInterim("");
+      toast("Listening (" + MY_LANG.split("-")[0] + " → English via Whisper) — speak, then pause");
+      beginSegment();
+      vadLoop();
+    })
+    .catch(function () { toast("Microphone permission denied"); S.whisperOn = false; });
+}
+function beginSegment() {
+  if (!S.whisperOn || !WH.stream) return;
+  WH.chunks = [];
+  try {
+    WH.recorder = WH.mime ? new MediaRecorder(WH.stream, { mimeType: WH.mime })
+                          : new MediaRecorder(WH.stream);
+  } catch (e) { WH.recorder = new MediaRecorder(WH.stream); }
+  WH.recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) WH.chunks.push(ev.data); };
+  WH.recorder.onstop = function () {
+    var blob = new Blob(WH.chunks, { type: WH.mime || "audio/webm" });
+    if (blob.size > 2000) sendToWhisper(blob);   // ignore near-empty blips
+    if (S.whisperOn) beginSegment();             // immediately start the next segment
+  };
+  WH.recorder.start();
+  // hard cap: cut a segment at 12s even without a pause
+  clearTimeout(WH.maxT);
+  WH.maxT = setTimeout(cutSegment, 12000);
+}
+function cutSegment() {
+  clearTimeout(WH.maxT); clearTimeout(WH.silenceT);
+  if (WH.recorder && WH.recorder.state === "recording") { try { WH.recorder.stop(); } catch (e) {} }
+}
+function vadLoop() {
+  if (!S.whisperOn) return;
+  if (WH.analyser) {
+    var buf = new Uint8Array(WH.analyser.fftSize);
+    WH.analyser.getByteTimeDomainData(buf);
+    var sum = 0;
+    for (var i = 0; i < buf.length; i++) { var v = (buf[i] - 128) / 128; sum += v * v; }
+    var rms = Math.sqrt(sum / buf.length);
+    var speaking = rms > 0.025;
+    if (WH.recorder && WH.recorder.state === "recording") {
+      var dur = WH.recorder._t ? (Date.now() - WH.recorder._t) : 0;
+      if (!WH.recorder._t) WH.recorder._t = Date.now();
+      if (speaking) { clearTimeout(WH.silenceT); WH.silenceT = null; WH.recorder._spoke = true; }
+      else if (!WH.silenceT && WH.recorder._spoke && (Date.now() - WH.recorder._t) > 1500) {
+        // pause after real speech → cut this segment and send
+        WH.silenceT = setTimeout(cutSegment, 700);
+      }
+    }
+  }
+  WH.vadRAF = setTimeout(vadLoop, 200);
+}
+function sendToWhisper(blob) {
+  var ext = (WH.mime.indexOf("mp4") > -1) ? "mp4" : "webm";
+  var fd = new FormData();
+  fd.append("file", blob, "audio." + ext);
+  fd.append("model", "whisper-1");
+  // /audio/translations always returns ENGLISH, from any source language.
+  var url = CONFIG.PROXY_URL ? (CONFIG.WHISPER_PROXY || "/api/whisper")
+                             : "https://api.openai.com/v1/audio/translations";
+  var headers = {};
+  if (CONFIG.PROXY_URL) headers["x-openai-key"] = SETTINGS.openaiKey;
+  else headers["Authorization"] = "Bearer " + SETTINGS.openaiKey;
+  fetch(url, { method: "POST", headers: headers, body: fd })
+    .then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error("Whisper " + r.status + ": " + t.slice(0, 120)); });
+      return r.json();
+    })
+    .then(function (data) {
+      var en = (data.text || "").trim();
+      if (en) pushWhisperLine(en);
+    })
+    .catch(function (e) {
+      if (!WH._warnedAt || Date.now() - WH._warnedAt > 60000) {
+        WH._warnedAt = Date.now();
+        toast("Whisper failed: " + String(e.message || e).slice(0, 90));
+      }
+    });
+}
+// Whisper returns English already, so push it as a finished English line.
+function pushWhisperLine(text) {
+  if (!text) return;
+  var line = { speaker: S.name, text: text, ts: nowTs(), at: Date.now(), lang: "en", src: "whisper" };
+  if (FIREBASE_OK && S.room) db.ref("rooms/" + S.room + "/transcript").push(line);
+  else onTranscriptLine(line, "local" + Date.now() + Math.random().toString(36).slice(2, 5));
+}
+function stopWhisperRec() {
+  S.whisperOn = false;
+  clearTimeout(WH.maxT); clearTimeout(WH.silenceT); clearTimeout(WH.vadRAF);
+  if (WH.recorder && WH.recorder.state === "recording") { try { WH.recorder.stop(); } catch (e) {} }
+  if (WH.stream) { WH.stream.getTracks().forEach(function (t) { t.stop(); }); WH.stream = null; }
+  if (WH.ac) { try { WH.ac.close(); } catch (e) {} WH.ac = null; }
+  WH.recorder = null; WH.analyser = null;
   $("recPill").classList.remove("live"); $("recLabel").textContent = "Record";
   setRecStatus(false);
 }
