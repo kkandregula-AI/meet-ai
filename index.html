@@ -284,9 +284,20 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
     </div>
 
     <button class="btn btn-ghost" onclick="openSettings()">⚙ AI settings · key &amp; Tier 2 model</button>
+    <button class="btn btn-ghost" style="margin-top:10px;border-color:rgba(255,92,92,.4);color:var(--rec)" onclick="exitApp()">⏻ Exit MeetOS</button>
 
     <div class="foot">Designed &amp; Architected by Krishnamurthy Kandregula · Made by Claude<br>
     Tier 0 Web Speech (free) · Claude Haiku for AI synopsis &amp; analysis</div>
+  </div>
+
+  <!-- ================= CLOSED ================= -->
+  <div class="view" id="closed" style="text-align:center;justify-content:center;padding:40px 24px">
+    <div style="margin:auto 0">
+      <div style="font-size:48px;margin-bottom:16px">👋</div>
+      <h1 style="font-size:24px;font-weight:800;margin-bottom:10px">MeetOS closed</h1>
+      <p style="color:var(--dim);font-size:15px;line-height:1.6;max-width:320px;margin:0 auto 22px">You've left the meeting and signed out. You can safely close this tab now — on a phone, swipe it away from your browser.</p>
+      <button class="btn btn-fable" style="max-width:220px;margin:0 auto" onclick="location.reload()">↻ Reopen MeetOS</button>
+    </div>
   </div>
 
   <!-- ================= ROOM ================= -->
@@ -878,6 +889,19 @@ function leaveRoom() {
   S.room = null;
   $("room").classList.remove("active"); $("lobby").classList.add("active");
   renderRecent();
+}
+function exitApp() {
+  if (!window.confirm("Exit MeetOS? You'll leave any meeting and sign out.")) return;
+  if (S.room) leaveRoom();        // clean up room, recording, video, listeners
+  else { stopRec(); stopVideo(); stopTranslator(); }
+  // Try to close the window (works only for script-opened windows / some Android).
+  try { window.open("", "_self"); window.close(); } catch (e) {}
+  // Browsers won't let a page close itself on iPhone, so show a clean closed screen.
+  setTimeout(function () {
+    var v = document.querySelectorAll(".view");
+    for (var i = 0; i < v.length; i++) v[i].classList.remove("active");
+    $("closed").classList.add("active");
+  }, 150);
 }
 function attachListeners(code) {
   detachListeners();
