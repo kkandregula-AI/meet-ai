@@ -1078,9 +1078,11 @@ function updateLangNote() {
     n.style.display = "block";
     n.style.margin = "10px 16px 0";
     n.style.fontSize = "12px";
-    n.innerHTML = "ℹ️ <b>English meetings need no AI key.</b> To speak another language " +
-      "(translated live into the English transcript), the moderator must first add an " +
-      "Anthropic API key in ⚙ Settings.";
+    n.innerHTML = "ℹ️ <b>English meetings need no AI key.</b> To speak another language: " +
+      "add an <b>Anthropic key</b> for the English transcript" +
+      (IS_IOS
+        ? ", and — on iPhone — an <b>OpenAI key</b> too, so non-English speech (Telugu, etc.) is recognised via Whisper. Both in ⚙ Settings."
+        : ". On iPhone, also add an <b>OpenAI key</b> (Whisper) for non-English speech. ⚙ Settings.");
     return;
   }
   var lname = ($("langSel") && $("langSel").selectedOptions[0])
