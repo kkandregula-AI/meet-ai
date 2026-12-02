@@ -287,7 +287,8 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
     <button class="btn btn-ghost" style="margin-top:10px;border-color:rgba(255,92,92,.4);color:var(--rec)" onclick="exitApp()">⏻ Exit MeetOS</button>
 
     <div class="foot">Designed &amp; Architected by Krishnamurthy Kandregula · Made by Claude<br>
-    Tier 0 Web Speech (free) · Claude Haiku for AI synopsis &amp; analysis</div>
+    Tier 0 Web Speech (free) · Claude Haiku for AI synopsis &amp; analysis<br>
+    <a href="javascript:void(0)" onclick="$('legalModal').classList.add('show')" style="color:var(--dim);text-decoration:underline">Terms, privacy &amp; report misuse</a></div>
   </div>
 
   <!-- ================= CLOSED ================= -->
@@ -463,6 +464,34 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
     </div>
     <button class="btn btn-ghost" style="margin-top:12px;border-color:rgba(255,92,92,.4);color:var(--rec)" onclick="exitApp()">⏻ Exit MeetOS</button>
     <p style="font-size:11px;color:var(--faint);margin-top:6px">Leaves the meeting and signs you out. Others keep going — only the host's End button ends it for everyone.</p>
+  </div>
+</div>
+
+<!-- Participant actions (moderator) -->
+<div class="modal-bg" id="pActModal">
+  <div class="modal">
+    <h3>Manage participant</h3>
+    <p id="pActName" style="color:var(--text);font-size:16px;font-weight:600;margin-bottom:14px"></p>
+    <button class="btn btn-ghost" id="pActStopBtn" style="margin-bottom:9px" onclick="pActStop()">🔇 Stop their recording</button>
+    <button class="btn btn-ghost" style="margin-bottom:9px;border-color:rgba(255,92,92,.45);color:var(--rec)" onclick="pActRemove()">🚫 Remove from meeting</button>
+    <button class="btn btn-ghost" onclick="closePActions()">Cancel</button>
+  </div>
+</div>
+
+<!-- Legal: Terms, Privacy, Report misuse -->
+<div class="modal-bg" id="legalModal">
+  <div class="modal" style="max-height:82vh">
+    <h3>Terms, privacy &amp; reporting</h3>
+    <div style="font-size:12.5px;color:var(--dim);line-height:1.6;margin-top:8px">
+      <p style="color:var(--text);font-weight:600;margin:10px 0 4px">Terms of use</p>
+      <p>MeetOS is a meeting-notes tool for lawful use only. By joining a room you agree not to use it for anything unlawful, harassing, hateful, obscene, or that infringes others' rights, and not to record or share others' words without their awareness. Rooms are private and PIN-protected; share the code and PIN only with people you intend to include.</p>
+      <p style="color:var(--text);font-weight:600;margin:12px 0 4px">Privacy</p>
+      <p>Transcripts, chat and room data are stored only to run your meeting and are visible to people in the room. Your API keys live only on your own device. We don't sell data. Keep sensitive information out of meetings you don't control. AI features send meeting text to the model provider (Anthropic / OpenAI) only to produce the transcript and summary.</p>
+      <p style="color:var(--text);font-weight:600;margin:12px 0 4px">Report misuse</p>
+      <p>If someone uses MeetOS for anti-social, unlawful or harmful activity, report it and we will act on valid complaints: <a href="mailto:kkandregula@gmail.com?subject=MeetOS%20misuse%20report" style="color:var(--fable)">kkandregula@gmail.com</a>.</p>
+      <p style="color:var(--faint);margin-top:12px;font-size:11.5px">MeetOS is an independent tool provided as-is, without warranty. The host of each meeting is responsible for who they invite and how it is used.</p>
+    </div>
+    <button class="btn btn-fable" style="margin-top:16px" onclick="$('legalModal').classList.remove('show')">Close</button>
   </div>
 </div>
 
@@ -727,12 +756,13 @@ function renderPStrip() {
   var isMod = S.role === "moderator";
   strip.innerHTML = people.map(function (p) {
     var live = p.rec ? '<span class="live-dot" title="recording"></span>' : "";
-    // moderator can request-stop another live participant's recording
-    var mute = (isMod && p.uid !== S.uid && p.rec)
-      ? ' onclick="requestMute(\'' + p.uid + '\',\'' + esc(p.name).replace(/'/g, "\\'") + '\')" style="cursor:pointer"'
+    // moderator can tap any other participant to manage them (stop rec / remove)
+    var canManage = isMod && p.uid !== S.uid;
+    var tap = canManage
+      ? ' onclick="openParticipantActions(\'' + p.uid + '\',\'' + esc(p.name).replace(/'/g, "\\'") + '\')" style="cursor:pointer"'
       : "";
-    var hint = (isMod && p.uid !== S.uid && p.rec) ? '<div class="pmute">tap to stop</div>' : "";
-    return '<div class="pcell"' + mute + '>' +
+    var hint = canManage ? '<div class="pmute">tap to manage</div>' : "";
+    return '<div class="pcell"' + tap + '>' +
       '<div class="pav-wrap">' + avatarHTML(p) + live + '</div>' +
       '<div class="pname">' + esc(p.uid === S.uid ? "You" : p.name) + "</div>" + hint + "</div>";
   }).join("");
@@ -830,7 +860,8 @@ function joinRoom() {
   var name = $("joinName").value.trim(),
       code = $("joinCode").value.trim().toUpperCase(),
       pin = $("joinPin").value.trim();
-  if (!name || code.length !== 6 || !/^\d{4}$/.test(pin)) { toast("Check name, code and PIN"); return; }
+  if (!name) { toast("Please enter your name to join"); $("joinName").focus(); return; }
+  if (code.length !== 6 || !/^\d{4}$/.test(pin)) { toast("Check the room code and PIN"); return; }
   if (!FIREBASE_OK) { requireFirebase(); S.role = "participant"; enterRoom(code, "Local room", pin, name); return; }
   db.ref("rooms/" + code + "/meta").once("value").then(function (snap) {
     var meta = snap.val();
@@ -880,6 +911,7 @@ function enterRoom(code, title, pin, name) {
     pref.set({ name: name, role: S.role, joinedAt: Date.now(), avatar: MY_AVATAR || null, rec: false });
     pref.onDisconnect().remove();
     watchMuteRequests();
+    watchKicked();
   }
 }
 function leaveRoom() {
@@ -966,11 +998,12 @@ function applyRolePermissions() {
 }
 function shareRoom() {
   var base = location.origin + location.pathname;
-  var link = base + "?code=" + encodeURIComponent(S.room);
-  var text = "Join my MeetOS room \"" + $("roomTitle").textContent + "\" — code " +
-             S.room + ", PIN " + S.pin + "\n" + link;
-  if (navigator.share) navigator.share({ title: "MeetOS room", text: text }).catch(function(){});
-  else { copyText(text); toast("Invite copied"); }
+  // Link carries code AND pin, so the participant only types their name.
+  var link = base + "?code=" + encodeURIComponent(S.room) + "&pin=" + encodeURIComponent(S.pin);
+  var text = "Join my MeetOS meeting \"" + $("roomTitle").textContent + "\".\n" +
+             "Tap the link, enter your name, and join:\n" + link;
+  if (navigator.share) navigator.share({ title: "MeetOS meeting invite", text: text }).catch(function(){});
+  else { copyText(text); toast("Invite copied — link includes the PIN"); }
 }
 function copyText(t) {
   var ta = document.createElement("textarea");
@@ -1414,6 +1447,47 @@ function watchMuteRequests() {
       snap.ref.remove();   // consume the request
     } else if (snap.val()) {
       snap.ref.remove();   // stale flag, clear it
+    }
+  });
+  S.listeners.push(ref);
+}
+// Moderator participant-management sheet (stop recording / remove from room).
+var pActUid = null;
+function openParticipantActions(uid, name) {
+  if (S.role !== "moderator") return;
+  pActUid = uid;
+  $("pActName").textContent = name;
+  var rec = S.participants[uid] && S.participants[uid].rec;
+  $("pActStopBtn").style.display = rec ? "" : "none";
+  $("pActModal").classList.add("show");
+}
+function closePActions() { $("pActModal").classList.remove("show"); pActUid = null; }
+function pActStop() {
+  if (pActUid) requestMute(pActUid, (S.participants[pActUid] || {}).name || "participant");
+  closePActions();
+}
+function pActRemove() {
+  if (!pActUid) return;
+  var nm = (S.participants[pActUid] || {}).name || "this participant";
+  if (!window.confirm("Remove " + nm + " from the meeting? They will be signed out of the room.")) return;
+  if (FIREBASE_OK && S.room) {
+    db.ref("rooms/" + S.room + "/kicked/" + pActUid).set(Date.now());
+    db.ref("rooms/" + S.room + "/participants/" + pActUid).remove();
+  }
+  toast(nm + " removed from the meeting");
+  closePActions();
+}
+// Each device watches whether the moderator removed it, and leaves if so.
+function watchKicked() {
+  if (!(FIREBASE_OK && S.room)) return;
+  var ref = db.ref("rooms/" + S.room + "/kicked/" + S.uid);
+  ref.on("value", function (snap) {
+    if (snap.val()) {
+      snap.ref.remove();
+      if (S.role !== "moderator") {   // moderator can't be kicked
+        leaveRoom();
+        window.alert("The host has removed you from the meeting.");
+      }
     }
   });
   S.listeners.push(ref);
