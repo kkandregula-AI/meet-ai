@@ -461,6 +461,8 @@ input,textarea,select{font-family:inherit;font-size:15px;color:var(--text)}
       <button class="btn btn-ghost" onclick="closeSettings()">Cancel</button>
       <button class="btn btn-fable" onclick="saveSettings()">Save</button>
     </div>
+    <button class="btn btn-ghost" style="margin-top:12px;border-color:rgba(255,92,92,.4);color:var(--rec)" onclick="exitApp()">⏻ Exit MeetOS</button>
+    <p style="font-size:11px;color:var(--faint);margin-top:6px">Leaves the meeting and signs you out. Others keep going — only the host's End button ends it for everyone.</p>
   </div>
 </div>
 
@@ -892,6 +894,7 @@ function leaveRoom() {
 }
 function exitApp() {
   if (!window.confirm("Exit MeetOS? You'll leave any meeting and sign out.")) return;
+  $("settingsModal").classList.remove("show");   // close the panel if open
   if (S.room) leaveRoom();        // clean up room, recording, video, listeners
   else { stopRec(); stopVideo(); stopTranslator(); }
   // Try to close the window (works only for script-opened windows / some Android).
