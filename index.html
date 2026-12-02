@@ -1005,14 +1005,48 @@ function transcriptMarkdown() {
   }
   return out;
 }
+// Save a file the best way each device allows:
+//  • Desktop Chrome/Edge → a real "choose folder" save dialog.
+//  • Phones (iOS/Android) → the native share sheet → Save to Files (pick a
+//    folder), or send to WhatsApp / email.
+//  • Anything else → a plain download, with a toast saying where it lands.
+function saveOrShareFile(blob, filename, niceType) {
+  // 1) Desktop folder picker
+  if (window.showSaveFilePicker) {
+    var types = [{ description: niceType || "File", accept: {} }];
+    types[0].accept[blob.type || "application/octet-stream"] = ["." + filename.split(".").pop()];
+    window.showSaveFilePicker({ suggestedName: filename, types: types })
+      .then(function (h) { return h.createWritable().then(function (w) { return w.write(blob).then(function () { return w.close(); }); }); })
+      .then(function () { toast("Saved: " + filename); })
+      .catch(function (e) { if (String(e).indexOf("AbortError") === -1) plainDownload(blob, filename); });
+    return;
+  }
+  // 2) Phone share sheet (lets the user choose folder/app)
+  try {
+    var file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: filename })
+        .then(function () { toast("Shared: choose Save to Files, WhatsApp, or email"); })
+        .catch(function () { plainDownload(blob, filename); });
+      return;
+    }
+  } catch (e) {}
+  // 3) Plain download
+  plainDownload(blob, filename);
+}
+function plainDownload(blob, filename) {
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  toast(IS_IOS ? "Saved to your Files app → Downloads" : "Saved to your Downloads folder");
+}
 function downloadTranscript() {
   var md = transcriptMarkdown();
-  var a = document.createElement("a");
-  a.href = "data:text/markdown;charset=utf-8," + encodeURIComponent(md);
-  a.download = "meetos-" + (S.room || "meeting") + "-transcript.md";
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  var blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  saveOrShareFile(blob, "meetos-" + (S.room || "meeting") + "-transcript.md", "Markdown transcript");
   copyText(md);
-  toast("Transcript downloading — also copied to clipboard");
 }
 
 /* ============================================================
@@ -2331,9 +2365,13 @@ function exportSynthesisPDF() {
       }
       footer();
       var fname = "meetos-" + (S.room || "meeting") + "-minutes.pdf";
-      try { doc.save(fname); }
-      catch (e) { window.open(doc.output("datauristring")); }
-      toast("PDF ready: " + fname);
+      try {
+        var pdfBlob = doc.output("blob");
+        saveOrShareFile(pdfBlob, fname, "PDF minutes");
+      } catch (e) {
+        try { doc.save(fname); } catch (e2) { window.open(doc.output("datauristring")); }
+        toast("PDF ready: " + fname);
+      }
     })
     .catch(function (e) { toast("PDF failed: " + String(e.message || e).slice(0, 80)); });
 }
