@@ -1187,6 +1187,11 @@ function initLangSel() {
 function toggleRec() { (S.recOn || S.whisperOn) ? stopRec() : startRec(); }
 function nonEnglishLang() { return MY_LANG.indexOf("en") !== 0; }
 function startRec() {
+  // Voice-call mode holds the mic, so transcription can't also use it (esp. iPhone).
+  if (RTC.on && RTC.mode === "voice") {
+    toast("Voice call is using the mic. Turn off 🔊 Voice (tap 🎥 → Turn off) to record the transcript.");
+    return;
+  }
   // Non-English + OpenAI key → use Whisper (works on iPhone, all languages).
   if (nonEnglishLang() && whisperAvailable()) { startWhisperRec(); return; }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1239,7 +1244,7 @@ function startRec() {
       updateLangNote();
       stopRec();
     } else if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      toast("Microphone permission denied — allow mic access in your browser settings"); stopRec();
+      toast("Mic unavailable — allow mic access for this site, close other apps/tabs using the mic, and turn off Voice call."); stopRec();
     } else if (e.error === "audio-capture") {
       toast("No mic audio — close other apps using the microphone");
     } else if (e.error === "network") {
@@ -1555,7 +1560,9 @@ function syncPeers() {
   for (var pid in RTC.peers) if (!S.participants[pid]) closePeer(pid);
 }
 function ensurePeer(uid) {
+  if (RTC.peers[uid]) return RTC.peers[uid];
   var pc = new RTCPeerConnection(ICE);
+  pc._pendingIce = [];        // buffer ICE until remote description is set
   RTC.peers[uid] = pc;
   RTC.stream.getTracks().forEach(function (t) { pc.addTrack(t, RTC.stream); });
   pc.onicecandidate = function (e) {
@@ -1566,7 +1573,8 @@ function ensurePeer(uid) {
     addTile(uid, p.name, p.avatar, e.streams[0], false);
   };
   pc.onconnectionstatechange = function () {
-    if (pc.connectionState === "failed" || pc.connectionState === "closed") closePeer(uid);
+    if (pc.connectionState === "failed") { try { pc.restartIce(); } catch (e) {} }
+    if (pc.connectionState === "closed") closePeer(uid);
   };
   // deterministic initiator: lexically smaller uid offers
   if (S.uid < uid) {
@@ -1574,8 +1582,14 @@ function ensurePeer(uid) {
       return pc.setLocalDescription(offer);
     }).then(function () {
       sendSignal(uid, "offer", JSON.stringify(pc.localDescription));
-    });
+    }).catch(function (e) { console.warn("offer:", e); });
   }
+  return pc;
+}
+function flushIce(pc) {
+  if (!pc || !pc._pendingIce) return;
+  var q = pc._pendingIce; pc._pendingIce = [];
+  q.forEach(function (c) { pc.addIceCandidate(c).catch(function () {}); });
 }
 function closePeer(uid) {
   var pc = RTC.peers[uid];
@@ -1599,8 +1613,9 @@ function listenSignals() {
     snap.ref.remove(); // consume
     var pc = RTC.peers[m.from];
     if (m.type === "offer") {
-      if (!pc) { ensurePeer(m.from); pc = RTC.peers[m.from]; }
+      pc = ensurePeer(m.from);   // creates if absent, reuses if present
       pc.setRemoteDescription(JSON.parse(m.data)).then(function () {
+        flushIce(pc);            // apply any ICE that arrived early
         return pc.createAnswer();
       }).then(function (ans) {
         return pc.setLocalDescription(ans);
@@ -1608,9 +1623,18 @@ function listenSignals() {
         sendSignal(m.from, "answer", JSON.stringify(pc.localDescription));
       }).catch(function (e) { console.warn("offer handling:", e); });
     } else if (m.type === "answer" && pc) {
-      pc.setRemoteDescription(JSON.parse(m.data)).catch(function (e) { console.warn(e); });
-    } else if (m.type === "ice" && pc) {
-      pc.addIceCandidate(JSON.parse(m.data)).catch(function (e) { console.warn(e); });
+      pc.setRemoteDescription(JSON.parse(m.data))
+        .then(function () { flushIce(pc); })
+        .catch(function (e) { console.warn(e); });
+    } else if (m.type === "ice") {
+      var cand = JSON.parse(m.data);
+      if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+        pc.addIceCandidate(cand).catch(function () {});
+      } else {
+        // remote description not set yet — buffer until it is
+        if (!pc) pc = ensurePeer(m.from);
+        pc._pendingIce.push(cand);
+      }
     }
   });
 }
